@@ -42,9 +42,10 @@ func runReplay(path string, warmup time.Duration) error {
 
 	var binner features.Binner
 	baseline := detect.NewBaseline(warmup)
+	var gate detect.Gate
 
 	emit := func(bin features.Bin) error {
-		return printBin(bin, baseline)
+		return printBin(bin, baseline, &gate)
 	}
 
 	stats, err := ingest.ReplayCaddy(file, func(record event.Event) error {
@@ -64,7 +65,7 @@ func runReplay(path string, warmup time.Duration) error {
 	return nil
 }
 
-func printBin(bin features.Bin, baseline *detect.Baseline) error {
+func printBin(bin features.Bin, baseline *detect.Baseline, gate *detect.Gate) error {
 	http := bin.HTTPFeatures()
 
 	errorRatio := "n/a"
@@ -73,6 +74,7 @@ func printBin(bin features.Bin, baseline *detect.Baseline) error {
 	}
 
 	score := baseline.Observe(bin.Start, http.RequestRate)
+	wouldAlert := gate.Observe(score)
 
 	zText := "n/a"
 	if score.HasScore {
@@ -85,13 +87,14 @@ func printBin(bin features.Bin, baseline *detect.Baseline) error {
 	}
 
 	_, err := fmt.Printf(
-		"%s: %d requests, request_rate=%.2f/s, error_4xx_ratio=%s, request_rate_z=%s, baseline=%s\n",
+		"%s: %d requests, request_rate=%.2f/s, error_4xx_ratio=%s, request_rate_z=%s, baseline=%s, would_alert=%t\n",
 		bin.Start.Format(time.RFC3339),
 		bin.Count,
 		http.RequestRate,
 		errorRatio,
 		zText,
 		state,
+		wouldAlert,
 	)
 	return err
 }

@@ -37,8 +37,8 @@ flowchart LR
     Replay --> Bins[One-second request bins]
     Bins --> HTTP[HTTP features]
     HTTP --> Baseline[Request-rate baseline]
-    Baseline --> Output[Print features and z-score]
-    Baseline -.-> Gate[Alert gate]
+    Baseline --> Gate[Dry-run alert gate]
+    Gate --> Output[Print features, score, and decision]
     Baseline -. Residuals .-> SNN[Optional Tier 2 SNN]
     SNN -.-> Gate
     Gate -.-> Store[SQLite evidence and delivery state]
@@ -54,6 +54,6 @@ Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, bu
 go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
 ```
 
-Replay prints per-second HTTP features and the request-rate z-score, followed by `240 accepted, 1 skipped` for the shared fixture. The first bin initializes the baseline and shows `n/a`. The baseline learns during warmup, which defaults to 24 hours of replay time. Use `--warmup=10s` to see it become ready on the short fixture. No alerts are triggered.
+Replay prints per-second HTTP features and the request-rate z-score, followed by `240 accepted, 1 skipped` for the shared fixture. The first bin initializes the baseline and shows `n/a`. The baseline learns during warmup, which defaults to 24 hours of replay time. Use `--warmup=10s` to see it become ready on the short fixture. Replay prints `would_alert=true` once when a streak reaches two ready bins with `|z| ≥ 4`. No alerts are sent or stored.
 
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).
