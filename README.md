@@ -43,7 +43,8 @@ flowchart LR
     SNN -.-> Gate
     Gate -->|Optional| Store[SQLite anomaly evidence]
     Store -.-> Alerts[Webhook and ntfy]
-    Store -.-> UI[REST, SSE, and dashboard]
+    Store --> API[Local REST endpoint]
+    API -.-> UI[Dashboard and live updates]
 ```
 
 Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. Empty windows contribute a rate of zero and an undefined `error_4xx_ratio` (`n/a`). Generic JSON and flow replay are still pending.
@@ -71,5 +72,17 @@ To inspect the 20 most recent anomalies without running replay or modifying the 
 ```sh
 go run ./cmd/anomalyd --db replay.db --list-anomalies
 ```
+
+To serve the same results as a JSON array, start the read-only server in one terminal and query it from another:
+
+```sh
+go run ./cmd/anomalyd --db replay.db --serve
+```
+
+```sh
+curl -fsS http://127.0.0.1:8080/api/events
+```
+
+The server binds to IPv4 loopback only. It does not run replay, write to SQLite, or serve the dashboard.
 
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).

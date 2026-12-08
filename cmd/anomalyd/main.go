@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/deluxesande/shoal/internal/api"
 	"github.com/deluxesande/shoal/internal/detect"
 	"github.com/deluxesande/shoal/internal/event"
 	"github.com/deluxesande/shoal/internal/features"
@@ -20,7 +21,21 @@ func main() {
 	dbPath := flag.String("db", "", "Optional SQLite database for replay anomalies")
 	sourceID := flag.String("source-id", "", "Stable source name; required with --db")
 	list := flag.Bool("list-anomalies", false, "List the 20 most recent saved anomalies")
+	serve := flag.Bool("serve", false, "Serve saved anomalies on 127.0.0.1:8080")
 	flag.Parse()
+
+	if *serve {
+		if *dbPath == "" || *replayPath != "" || *list {
+			fmt.Fprintln(os.Stderr, "--serve requires --db and cannot be combined with --replay or --list-anomalies")
+			os.Exit(2)
+		}
+
+		if err := api.Serve(*dbPath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *list {
 		if *dbPath == "" || *replayPath != "" {
