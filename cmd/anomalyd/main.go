@@ -14,6 +14,7 @@ import (
 
 func main() {
 	replayPath := flag.String("replay", "", "Path to a Caddy JSONL access log")
+	warmup := flag.Duration("warmup", 24*time.Hour, "Warmup period for baseline scoring")
 	flag.Parse()
 
 	if *replayPath == "" {
@@ -21,13 +22,18 @@ func main() {
 		os.Exit(2)
 	}
 
-	if err := runReplay(*replayPath); err != nil {
+	if *warmup < 0 {
+		fmt.Fprintln(os.Stderr, "--warmup must be non-negative")
+		os.Exit(2)
+	}
+
+	if err := runReplay(*replayPath, *warmup); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runReplay(path string) error {
+func runReplay(path string, warmup time.Duration) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open replay file: %w", err)
@@ -35,24 +41,21 @@ func runReplay(path string) error {
 	defer file.Close()
 
 	var binner features.Binner
-	var baseline detect.Baseline
-	stats, err := ingest.ReplayCaddy(file, func(record event.Event) error {
-		bin, closed, err := binner.Push(record)
-		if err != nil {
-			return err
-		}
-		if !closed {
-			return nil
-		}
+	baseline := detect.NewBaseline(warmup)
 
-		return printBin(bin, &baseline)
+	emit := func(bin features.Bin) error {
+		return printBin(bin, baseline)
+	}
+
+	stats, err := ingest.ReplayCaddy(file, func(record event.Event) error {
+		return binner.Push(record, emit)
 	})
 	if err != nil {
 		return err
 	}
 
 	if bin, ok := binner.Flush(); ok {
-		if err := printBin(bin, &baseline); err != nil {
+		if err := emit(bin); err != nil {
 			return err
 		}
 	}
@@ -63,17 +66,32 @@ func runReplay(path string) error {
 
 func printBin(bin features.Bin, baseline *detect.Baseline) error {
 	http := bin.HTTPFeatures()
-	zText := "n/a"
-	if z, scored := baseline.Observe(http.RequestRate); scored {
-		zText = fmt.Sprintf("%.2f", z)
+
+	errorRatio := "n/a"
+	if http.HasError4xxRatio {
+		errorRatio = fmt.Sprintf("%.2f", http.Error4xxRatio)
 	}
 
-	_, err := fmt.Printf("%s: %d requests, request_rate=%.2f/s, error_4xx_ratio=%.2f, request_rate_z=%s\n",
+	score := baseline.Observe(bin.Start, http.RequestRate)
+
+	zText := "n/a"
+	if score.HasScore {
+		zText = fmt.Sprintf("%.2f", score.Z)
+	}
+
+	state := "warming up"
+	if score.Ready {
+		state = "ready"
+	}
+
+	_, err := fmt.Printf(
+		"%s: %d requests, request_rate=%.2f/s, error_4xx_ratio=%s, request_rate_z=%s, baseline=%s\n",
 		bin.Start.Format(time.RFC3339),
 		bin.Count,
 		http.RequestRate,
-		http.Error4xxRatio,
+		errorRatio,
 		zText,
+		state,
 	)
 	return err
 }

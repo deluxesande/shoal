@@ -7,6 +7,11 @@ import (
 	"github.com/deluxesande/shoal/internal/event"
 )
 
+const (
+	binWidth     = time.Second
+	maxEmptyBins = 3600
+)
+
 type Bin struct {
 	Start        time.Time
 	Count        int
@@ -14,41 +19,60 @@ type Bin struct {
 }
 
 type HTTPFeatures struct {
-	RequestRate   float64
-	Error4xxRatio float64
+	RequestRate      float64
+	Error4xxRatio    float64
+	HasError4xxRatio bool
 }
 
 func (b Bin) HTTPFeatures() HTTPFeatures {
-	return HTTPFeatures{
-		RequestRate:   float64(b.Count),
-		Error4xxRatio: float64(b.ClientErrors) / float64(b.Count),
+	result := HTTPFeatures{
+		RequestRate: float64(b.Count) / binWidth.Seconds(),
 	}
+	if b.Count > 0 {
+		result.Error4xxRatio = float64(b.ClientErrors) / float64(b.Count)
+		result.HasError4xxRatio = true
+	}
+
+	return result
 }
 
 type Binner struct {
 	current Bin
 }
 
-func (b *Binner) Push(record event.Event) (Bin, bool, error) {
-	start := record.TS.UTC().Truncate(time.Second)
-
+func (b *Binner) Push(record event.Event, emit func(Bin) error) error {
+	start := record.TS.UTC().Truncate(binWidth)
 	if b.current.Count > 0 && start.Before(b.current.Start) {
-		return Bin{}, false, fmt.Errorf("request belongs to an earlier replay window")
+		return fmt.Errorf("request belongs to an earlier replay window")
 	}
 
-	var closed Bin
-	if b.current.Count == 0 || !start.Equal(b.current.Start) {
-		closed = b.current
+	if b.current.Count == 0 {
+		b.current = Bin{Start: start}
+	} else if start.After(b.current.Start) {
+		// Emit the current bin and any empty bins in between.
+		if start.Sub(b.current.Start) > (maxEmptyBins+1)*binWidth {
+			return fmt.Errorf("replay gap exceeds %d empty bins", maxEmptyBins)
+		}
+
+		if err := emit(b.current); err != nil {
+			return err
+		}
+
+		for next := b.current.Start.Add(binWidth); next.Before(start); next = next.Add(binWidth) {
+			if err := emit(Bin{Start: next}); err != nil {
+				return err
+			}
+		}
+
 		b.current = Bin{Start: start}
 	}
 
-	// Count the incoming request in its own window
 	b.current.Count++
 	if record.Status >= 400 && record.Status < 500 {
 		b.current.ClientErrors++
 	}
 
-	return closed, closed.Count > 0, nil
+	return nil
 }
 
 func (b *Binner) Flush() (Bin, bool) {

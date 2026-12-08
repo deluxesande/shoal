@@ -46,7 +46,7 @@ flowchart LR
     Store -.-> UI[REST, SSE, and dashboard]
 ```
 
-Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. The baseline sees seconds with traffic only; empty windows and warmup handling are still pending, as are generic JSON and flow replay.
+Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. Empty windows contribute a rate of zero and an undefined `error_4xx_ratio` (`n/a`). Generic JSON and flow replay are still pending.
 
 ### Try Caddy replay
 
@@ -54,6 +54,6 @@ Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, bu
 go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
 ```
 
-Replay prints per-second HTTP features and the request-rate z-score, followed by `240 accepted, 1 skipped` for the shared fixture. The first bin initializes the baseline and shows `n/a`. No alerts are triggered.
+Replay prints per-second HTTP features and the request-rate z-score, followed by `240 accepted, 1 skipped` for the shared fixture. The first bin initializes the baseline and shows `n/a`. The baseline learns during warmup, which defaults to 24 hours of replay time. Use `--warmup=10s` to see it become ready on the short fixture. No alerts are triggered.
 
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).
