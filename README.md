@@ -54,6 +54,6 @@ Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, bu
 go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
 ```
 
-Replay prints per-second HTTP features and the request-rate z-score, followed by `240 accepted, 1 skipped` for the shared fixture. The first bin initializes the baseline and shows `n/a`. The baseline learns during warmup, which defaults to 24 hours of replay time. Use `--warmup=10s` to see it become ready on the short fixture. Replay prints `would_alert=true` once when a streak reaches two ready bins with `|z| ≥ 4`. No alerts are sent or stored.
+Replay prints per-second HTTP features and the request-rate z-score, followed by `2018 accepted, 1 skipped` for the shared fixture. Warmup defaults to 24 hours of replay time. Add `--warmup=10s` to see two `would_alert=true` decisions, each followed by a JSON record with the request rate and z-score for both qualifying bins. A flag needs two consecutive ready bins with `|z| ≥ 4` and is subject to a 15-minute cooldown. See the [fixture timeline](testdata/replay/README.md) for the suppressed streaks. No alerts are sent or stored.
 
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -74,7 +75,7 @@ func printBin(bin features.Bin, baseline *detect.Baseline, gate *detect.Gate) er
 	}
 
 	score := baseline.Observe(bin.Start, http.RequestRate)
-	wouldAlert := gate.Observe(score)
+	anomaly, wouldAlert := gate.Observe(bin.Start, http.RequestRate, score)
 
 	zText := "n/a"
 	if score.HasScore {
@@ -96,5 +97,13 @@ func printBin(bin features.Bin, baseline *detect.Baseline, gate *detect.Gate) er
 		state,
 		wouldAlert,
 	)
-	return err
+
+	if err != nil {
+		return err
+	}
+
+	if !wouldAlert {
+		return nil
+	}
+	return json.NewEncoder(os.Stdout).Encode(anomaly)
 }
