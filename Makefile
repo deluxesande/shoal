@@ -10,4 +10,4 @@ lint:
 	go vet ./...
 
 web:
-	npm --prefix web run build
+	bun run --cwd web --bun build

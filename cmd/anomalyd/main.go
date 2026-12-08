@@ -6,7 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
+	"github.com/deluxesande/shoal/internal/event"
+	"github.com/deluxesande/shoal/internal/features"
 	"github.com/deluxesande/shoal/internal/ingest"
 )
 
@@ -32,11 +35,33 @@ func runReplay(path string) error {
 	}
 	defer file.Close()
 
-	stats, err := ingest.ReplayCaddy(file)
+	var binner features.Binner
+	stats, err := ingest.ReplayCaddy(file, func(record event.Event) error {
+		bin, closed, err := binner.Push(record.TS)
+		if err != nil {
+			return err
+		}
+		if !closed {
+			return nil
+		}
+
+		return printBin(bin)
+	})
 	if err != nil {
 		return err
 	}
 
+	if bin, ok := binner.Flush(); ok {
+		if err := printBin(bin); err != nil {
+			return err
+		}
+	}
+
 	fmt.Printf("%d accepted, %d skipped\n", stats.Accepted, stats.Skipped)
 	return nil
+}
+
+func printBin(bin features.Bin) error {
+	_, err := fmt.Printf("%s: %d\n", bin.Start.Format(time.RFC3339), bin.Count)
+	return err
 }

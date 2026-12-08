@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/deluxesande/shoal/internal/event"
 	"github.com/deluxesande/shoal/internal/ingest/caddy"
 )
 
@@ -13,18 +14,22 @@ type ReplayStats struct {
 	Skipped  int
 }
 
-func ReplayCaddy(r io.Reader) (ReplayStats, error) {
+func ReplayCaddy(r io.Reader, consume func(event.Event) error) (ReplayStats, error) {
 	var stats ReplayStats
 	scanner := bufio.NewScanner(r)
-
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
-	for scanner.Scan() {
-		if _, err := caddy.ParseLine(scanner.Bytes()); err != nil {
+	for line := 1; scanner.Scan(); line++ {
+		record, err := caddy.ParseLine(scanner.Bytes())
+		if err != nil {
 			stats.Skipped++
 			continue
 		}
 		stats.Accepted++
+
+		if err := consume(record); err != nil {
+			return stats, fmt.Errorf("process replay line %d: %w", line, err)
+		}
 	}
 
 	if err := scanner.Err(); err != nil {

@@ -1,5 +1,7 @@
 # Planned architecture
 
+The [README architecture diagram](../README.md#architecture) shows what runs today and what to wire next.
+
 Adapters (`caddy_file`, `generic_json`) emit normalized events. Each `(source_id, profile)` stream owns its binning, feature extraction, and statistical baseline. The optional SNN consumes baseline residuals, not source records. Gated anomalies go to SQLite with evidence and delivery state for alerts and the dashboard.
 
 The production target is one Go binary with static dashboard assets. Python is for offline training only. Shoal detects and reports; it does not inspect raw packets or block traffic.
@@ -12,4 +14,4 @@ The production target is one Go binary with static dashboard assets. Python is f
 | M3 | Dashboard, REST/SSE, and static asset embedding |
 | M4 | Container, release packaging, and published benchmarks |
 
-None of these milestones is complete in this scaffold. The synthetic flow fixture is for correctness, not a detection accuracy claim.
+M0 is in progress: Caddy replay is wired, but generic JSON/flow replay and its fixture are still pending. The synthetic flow fixture is for correctness, not a detection accuracy claim.
