@@ -1,6 +1,6 @@
 # Shoal
 
-Shoal is an open-source project for detecting anomalies in structured logs and flow records at small network edges. This repository is a starter template, not a working detector.
+Shoal is an open-source project for detecting anomalies in structured logs and flow records at small network edges. This repository contains the first ingestion building block, not a working detector.
 
 ## Build the starter
 
@@ -20,15 +20,21 @@ The Go build creates `bin/anomalyd`. Running it exits without starting a service
 | Path | Role |
 | --- | --- |
 | `cmd/anomalyd/` | Go entry point |
-| `internal/` | Reserved packages for events, ingestion, features, detection, storage, alerts, and the API |
+| `internal/` | Event type, Caddy parser, and file replay; reserved packages for features, detection, storage, alerts, and the API |
 | `web/` | Static SvelteKit and TypeScript placeholder |
 | `training/` | Offline Python workspace |
 | `examples/` | Reference source configuration |
-| `testdata/replay/` | Reserved for replay fixtures |
+| `testdata/replay/` | Synthetic Caddy fixture and future replay data |
 | `docs/` | [Architecture and milestone order](docs/architecture.md) |
 
 `shoal.example.yaml` illustrates the proposed configuration. The binary does not load it.
 
-The first implementation milestone is **M0: deterministic replay**. No ingestion, scoring, storage, alerting, API, or live dashboard is implemented.
+**M0: deterministic replay** has started. The Caddy parser normalizes JSON access logs, and the replay command reports how many records it accepted or skipped:
+
+```sh
+go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
+```
+
+Replay currently covers Caddy only. It does not score or store events, send alerts, or serve the dashboard.
 
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).
