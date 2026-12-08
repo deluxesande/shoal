@@ -20,7 +20,7 @@ type BinEvidence struct {
 type Anomaly struct {
 	Feature         string                            `json:"feature"`
 	FirstBin        time.Time                         `json:"first_bin"`
-	LastBing        time.Time                         `json:"last_bin"`
+	LastBin         time.Time                         `json:"last_bin"`
 	Threshold       float64                           `json:"threshold_z"`
 	ConsecutiveBins int                               `json:"consecutive_bins"`
 	CooldownSeconds int                               `json:"cooldown_seconds"`
@@ -63,7 +63,7 @@ func (g *Gate) Observe(at time.Time, requestRate float64, score Score) (Anomaly,
 	return Anomaly{
 		Feature:         "request_rate",
 		FirstBin:        g.bins[0].Start,
-		LastBing:        at,
+		LastBin:         at,
 		Threshold:       alertThresholdZ,
 		ConsecutiveBins: alertConsecutiveBins,
 		CooldownSeconds: int(alertCoolDown.Seconds()),

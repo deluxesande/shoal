@@ -11,11 +11,14 @@ import (
 	"github.com/deluxesande/shoal/internal/event"
 	"github.com/deluxesande/shoal/internal/features"
 	"github.com/deluxesande/shoal/internal/ingest"
+	"github.com/deluxesande/shoal/internal/store"
 )
 
 func main() {
 	replayPath := flag.String("replay", "", "Path to a Caddy JSONL access log")
 	warmup := flag.Duration("warmup", 24*time.Hour, "Warmup period for baseline scoring")
+	dbPath := flag.String("db", "", "Optional SQLite database for replay anomalies")
+	sourceID := flag.String("source-id", "", "Stable source name; required with --db")
 	flag.Parse()
 
 	if *replayPath == "" {
@@ -28,25 +31,49 @@ func main() {
 		os.Exit(2)
 	}
 
-	if err := runReplay(*replayPath, *warmup); err != nil {
+	if *dbPath != "" && *sourceID == "" {
+		fmt.Fprintln(os.Stderr, "--source-id is required when using --db")
+		os.Exit(2)
+	}
+
+	if err := runReplay(*replayPath, *warmup, *dbPath, *sourceID); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runReplay(path string, warmup time.Duration) error {
+func runReplay(path string, warmup time.Duration, dbPath, sourceID string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open replay file: %w", err)
 	}
 	defer file.Close()
 
+	var db *store.Store
+	if dbPath != "" {
+		db, err = store.Open(dbPath)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+	}
+
+	emitAnomaly := func(anomaly detect.Anomaly) error {
+		if db != nil {
+			if err := db.Save(sourceID, anomaly); err != nil {
+				return err
+			}
+		}
+
+		return json.NewEncoder(os.Stdout).Encode(anomaly)
+	}
+
 	var binner features.Binner
 	baseline := detect.NewBaseline(warmup)
 	var gate detect.Gate
 
 	emit := func(bin features.Bin) error {
-		return printBin(bin, baseline, &gate)
+		return printBin(bin, baseline, &gate, emitAnomaly)
 	}
 
 	stats, err := ingest.ReplayCaddy(file, func(record event.Event) error {
@@ -66,7 +93,7 @@ func runReplay(path string, warmup time.Duration) error {
 	return nil
 }
 
-func printBin(bin features.Bin, baseline *detect.Baseline, gate *detect.Gate) error {
+func printBin(bin features.Bin, baseline *detect.Baseline, gate *detect.Gate, emitAnomaly func(detect.Anomaly) error) error {
 	http := bin.HTTPFeatures()
 
 	errorRatio := "n/a"
@@ -105,5 +132,5 @@ func printBin(bin features.Bin, baseline *detect.Baseline, gate *detect.Gate) er
 	if !wouldAlert {
 		return nil
 	}
-	return json.NewEncoder(os.Stdout).Encode(anomaly)
+	return emitAnomaly(anomaly)
 }
