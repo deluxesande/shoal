@@ -19,7 +19,21 @@ func main() {
 	warmup := flag.Duration("warmup", 24*time.Hour, "Warmup period for baseline scoring")
 	dbPath := flag.String("db", "", "Optional SQLite database for replay anomalies")
 	sourceID := flag.String("source-id", "", "Stable source name; required with --db")
+	list := flag.Bool("list-anomalies", false, "List the 20 most recent saved anomalies")
 	flag.Parse()
+
+	if *list {
+		if *dbPath == "" || *replayPath != "" {
+			fmt.Fprintln(os.Stderr, "--list-anomalies requires --db and cannot be combined with --replay")
+			os.Exit(2)
+		}
+
+		if err := listAnomalies(*dbPath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *replayPath == "" {
 		flag.Usage()
@@ -40,6 +54,21 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func listAnomalies(path string) error {
+	anomalies, err := store.ListRecent(path)
+	if err != nil {
+		return err
+	}
+
+	encoder := json.NewEncoder(os.Stdout)
+	for _, anomaly := range anomalies {
+		if err := encoder.Encode(anomaly); err != nil {
+			return fmt.Errorf("print anomaly: %w", err)
+		}
+	}
+	return nil
 }
 
 func runReplay(path string, warmup time.Duration, dbPath, sourceID string) error {

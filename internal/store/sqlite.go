@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/deluxesande/shoal/internal/detect"
@@ -13,6 +16,14 @@ import (
 
 type Store struct {
 	db *sql.DB
+}
+
+type StoredAnomaly struct {
+	ID         string          `json:"id"`
+	SourceID   string          `json:"source_id"`
+	DetectedAt string          `json:"detected_at"`
+	Feature    string          `json:"feature"`
+	Evidence   json.RawMessage `json:"evidence"`
 }
 
 func Open(path string) (*Store, error) {
@@ -63,4 +74,51 @@ func (s *Store) Save(sourceID string, anomaly detect.Anomaly) error {
 	}
 
 	return nil
+}
+
+func ListRecent(path string) ([]StoredAnomaly, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve database path: %w", err)
+	}
+
+	uriPath := filepath.ToSlash(absolutePath)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	uri := url.URL{Scheme: "file", Path: uriPath, RawQuery: "mode=ro"}
+
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, fmt.Errorf("open read-only database: %w", err)
+	}
+	defer db.Close()
+
+	rows, err := db.Query(`
+         SELECT id, source_id, detected_at, feature, evidence
+         FROM anomalies
+         ORDER BY detected_at DESC, id DESC
+         LIMIT 20
+      `)
+	if err != nil {
+		return nil, fmt.Errorf("query anomalies: %w", err)
+	}
+	defer rows.Close()
+
+	var anomalies []StoredAnomaly
+	for rows.Next() {
+		var record StoredAnomaly
+		var evidence string
+		if err := rows.Scan(&record.ID, &record.SourceID, &record.DetectedAt, &record.Feature, &evidence); err != nil {
+			return nil, fmt.Errorf("scan anomaly row: %w", err)
+		}
+		record.Evidence = json.RawMessage(evidence)
+		anomalies = append(anomalies, record)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate anomaly rows: %w", err)
+	}
+
+	return anomalies, nil
 }

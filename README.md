@@ -66,4 +66,10 @@ sqlite3 replay.db 'SELECT COUNT(*) FROM anomalies;'
 
 On a fresh database, the count is `2`. Replaying with the same source ID leaves it at `2`. Only anomaly evidence is stored, not raw access logs.
 
+To inspect the 20 most recent anomalies without running replay or modifying the database:
+
+```sh
+go run ./cmd/anomalyd --db replay.db --list-anomalies
+```
+
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).
