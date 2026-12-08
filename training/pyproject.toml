@@ -1,0 +1,7 @@
+[project]
+name = "shoal-training"
+version = "0.0.0"
+description = "Offline model training workspace for Shoal"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = []

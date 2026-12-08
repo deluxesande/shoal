@@ -1,0 +1,61 @@
+# Proposed config. The starter binary does not load this file.
+sources:
+  - id: edge
+    type: caddy_file
+    path: /var/log/caddy/access.log
+    profile: http
+    trusted_proxies: []
+
+  - id: lan
+    type: generic_json
+    path: /var/log/netflow.jsonl
+    profile: flow
+    map:
+      ts: "$.time"
+      src_ip: "$.src_addr"
+      dst_ip: "$.dst_addr"
+      dst_port: "$.dst_port"
+      bytes_out: "$.bytes"
+      packets: "$.pkts"
+
+bin:
+  seconds: 1
+  ring: 1h
+
+baseline:
+  alpha_mean: 0.01
+  alpha_var: 0.01
+  warmup: 24h
+  winsorize_sigma: 6
+  winsorize_after_bins: 30
+  seasonal: false
+
+detector:
+  tier: baseline
+  consecutive: 2
+  clamp_z: 12
+  baseline:
+    threshold_z: 4.0
+  snn:
+    threshold_rate: 0.6
+
+snn:
+  weights: embedded
+  theta_enc: 2.5
+  beta: 0.9
+  theta_out: 1.0
+  window_bins: 10
+
+alert:
+  cooldown: 15m
+  sinks: []
+
+store:
+  path: /data/shoal.db
+  retention_days: 30
+
+ui:
+  listen: 127.0.0.1:8080
+
+metrics:
+  listen: 127.0.0.1:9090
