@@ -13,7 +13,7 @@ bun run --cwd web --bun check
 make web
 ```
 
-The Go build creates `bin/anomalyd`, currently a replay CLI. The web build creates `web/build/index.html`; use `bun run --cwd web --bun dev` to preview locally. The web assets are not embedded in the Go binary yet.
+The Go build creates `bin/anomalyd`. The web build creates `web/build/index.html`. The web assets are not embedded in the Go binary yet.
 
 ## Layout
 
@@ -44,7 +44,8 @@ flowchart LR
     Gate -->|Optional| Store[SQLite anomaly evidence]
     Store -.-> Alerts[Webhook and ntfy]
     Store --> API[Local REST endpoint]
-    API -.-> UI[Dashboard and live updates]
+    API --> UI[Read-only dashboard in development]
+    UI -.-> Live[Live updates and embedded assets]
 ```
 
 Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. Empty windows contribute a rate of zero and an undefined `error_4xx_ratio` (`n/a`). Generic JSON and flow replay are still pending.
@@ -57,15 +58,16 @@ go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
 
 Replay prints per-second HTTP features and the request-rate z-score, followed by `2018 accepted, 1 skipped` for the shared fixture. Warmup defaults to 24 hours of replay time. Add `--warmup=10s` to see two `would_alert=true` decisions, each followed by a JSON record with the request rate and z-score for both qualifying bins. A flag needs two consecutive ready bins with `|z| ≥ 4` and is subject to a 15-minute cooldown. See the [fixture timeline](testdata/replay/README.md) for the suppressed streaks. No alerts are sent.
 
-To save anomaly evidence locally, pass `--db` and a stable `--source-id`:
+### Populate the dashboard demo database
+
+From the repository root, run this before starting `--serve` or opening the dashboard:
 
 ```sh
-go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl --warmup=10s \
-  --db replay.db --source-id caddy-demo
-sqlite3 replay.db 'SELECT COUNT(*) FROM anomalies;'
+go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl \
+  --warmup=10s --db replay.db --source-id caddy-demo
 ```
 
-On a fresh database, the count is `2`. Replaying with the same source ID leaves it at `2`. Only anomaly evidence is stored, not raw access logs.
+This creates `replay.db` and saves two demo anomalies. The default 24-hour warmup is longer than the fixture, so keep `--warmup=10s` for this demo. Replaying with the same source ID does not duplicate the records. Only anomaly evidence is stored, not raw access logs.
 
 To inspect the 20 most recent anomalies without running replay or modifying the database:
 
@@ -73,7 +75,7 @@ To inspect the 20 most recent anomalies without running replay or modifying the 
 go run ./cmd/anomalyd --db replay.db --list-anomalies
 ```
 
-To serve the same results as a JSON array, start the read-only server in one terminal and query it from another:
+Once `replay.db` exists, start the read-only server in one terminal and query it from another. Use the same database path as in the replay command: `--serve` does not create a missing database.
 
 ```sh
 go run ./cmd/anomalyd --db replay.db --serve
@@ -83,6 +85,14 @@ go run ./cmd/anomalyd --db replay.db --serve
 curl -fsS http://127.0.0.1:8080/api/events
 ```
 
-The server binds to IPv4 loopback only. It does not run replay, write to SQLite, or serve the dashboard.
+The server binds to IPv4 loopback only. It does not run replay, write to SQLite, or serve the dashboard assets.
+
+With the Go server still running, start the Svelte dashboard in another terminal:
+
+```sh
+bun run --cwd web --bun dev
+```
+
+The dev server prints its local URL (usually `http://127.0.0.1:5173`). It proxies `/api/events` to Go so the dashboard can show saved anomalies and their qualifying bins without enabling CORS. The static build needs a host that also routes `/api/events`; it is not a standalone dashboard yet.
 
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).
