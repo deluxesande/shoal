@@ -20,7 +20,7 @@ The Go build creates `bin/anomalyd`, currently a replay CLI. The web build creat
 | Path | Role |
 | --- | --- |
 | `cmd/anomalyd/` | Go entry point |
-| `internal/` | Event type, Caddy parser, file replay, and request binning; reserved packages for detection, storage, alerts, and the API |
+| `internal/` | Event type, Caddy parser, replay, HTTP features, and baseline scoring; reserved packages for storage, alerts, and the API |
 | `web/` | Static SvelteKit and TypeScript placeholder |
 | `training/` | Offline Python workspace |
 | `examples/` | Reference source configuration |
@@ -35,9 +35,9 @@ The Go build creates `bin/anomalyd`, currently a replay CLI. The web build creat
 flowchart LR
     Logs[Caddy JSONL] --> Replay[Replay and normalize]
     Replay --> Bins[One-second request bins]
-    Bins --> Output[Print counts]
-    Bins -. Next .-> HTTP[HTTP feature vector]
-    HTTP -.-> Baseline[Tier 1 statistical baseline]
+    Bins --> HTTP[HTTP features]
+    HTTP --> Baseline[Request-rate baseline]
+    Baseline --> Output[Print features and z-score]
     Baseline -.-> Gate[Alert gate]
     Baseline -. Residuals .-> SNN[Optional Tier 2 SNN]
     SNN -.-> Gate
@@ -46,7 +46,7 @@ flowchart LR
     Store -.-> UI[REST, SSE, and dashboard]
 ```
 
-Solid arrows run today. Dashed arrows show planned work. **Next:** pass the full event into the binner and emit `request_rate` and `error_4xx_ratio` before adding baseline scoring. Generic JSON and flow replay are still pending.
+Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. The baseline sees seconds with traffic only; empty windows and warmup handling are still pending, as are generic JSON and flow replay.
 
 ### Try Caddy replay
 
@@ -54,6 +54,6 @@ Solid arrows run today. Dashed arrows show planned work. **Next:** pass the full
 go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
 ```
 
-Replay prints per-second request counts followed by `240 accepted, 1 skipped` for the shared fixture.
+Replay prints per-second HTTP features and the request-rate z-score, followed by `240 accepted, 1 skipped` for the shared fixture. The first bin initializes the baseline and shows `n/a`. No alerts are triggered.
 
 Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).

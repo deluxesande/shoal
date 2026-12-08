@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 package main
 
 import (
@@ -8,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/deluxesande/shoal/internal/detect"
 	"github.com/deluxesande/shoal/internal/event"
 	"github.com/deluxesande/shoal/internal/features"
 	"github.com/deluxesande/shoal/internal/ingest"
@@ -36,8 +35,9 @@ func runReplay(path string) error {
 	defer file.Close()
 
 	var binner features.Binner
+	var baseline detect.Baseline
 	stats, err := ingest.ReplayCaddy(file, func(record event.Event) error {
-		bin, closed, err := binner.Push(record.TS)
+		bin, closed, err := binner.Push(record)
 		if err != nil {
 			return err
 		}
@@ -45,14 +45,14 @@ func runReplay(path string) error {
 			return nil
 		}
 
-		return printBin(bin)
+		return printBin(bin, &baseline)
 	})
 	if err != nil {
 		return err
 	}
 
 	if bin, ok := binner.Flush(); ok {
-		if err := printBin(bin); err != nil {
+		if err := printBin(bin, &baseline); err != nil {
 			return err
 		}
 	}
@@ -61,7 +61,19 @@ func runReplay(path string) error {
 	return nil
 }
 
-func printBin(bin features.Bin) error {
-	_, err := fmt.Printf("%s: %d\n", bin.Start.Format(time.RFC3339), bin.Count)
+func printBin(bin features.Bin, baseline *detect.Baseline) error {
+	http := bin.HTTPFeatures()
+	zText := "n/a"
+	if z, scored := baseline.Observe(http.RequestRate); scored {
+		zText = fmt.Sprintf("%.2f", z)
+	}
+
+	_, err := fmt.Printf("%s: %d requests, request_rate=%.2f/s, error_4xx_ratio=%.2f, request_rate_z=%s\n",
+		bin.Start.Format(time.RFC3339),
+		bin.Count,
+		http.RequestRate,
+		http.Error4xxRatio,
+		zText,
+	)
 	return err
 }
