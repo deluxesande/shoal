@@ -16,6 +16,8 @@ type Bin struct {
 	Start        time.Time
 	Count        int
 	ClientErrors int
+	BytesOut     int64
+	Packets      int64
 }
 
 type HTTPFeatures struct {
@@ -68,6 +70,8 @@ func (b *Binner) Push(record event.Event, emit func(Bin) error) error {
 	}
 
 	b.current.Count++
+	b.current.BytesOut += record.BytesOut
+	b.current.Packets += record.Packets
 	if record.Status >= 400 && record.Status < 500 {
 		b.current.ClientErrors++
 	}
