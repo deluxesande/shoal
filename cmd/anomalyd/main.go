@@ -16,7 +16,8 @@ import (
 )
 
 func main() {
-	replayPath := flag.String("replay", "", "Path to a Caddy JSONL access log")
+	replayPath := flag.String("replay", "", "Path to a JSONL replay file")
+	replayFormat := flag.String("replay-format", "caddy", "Replay format: caddy or flow")
 	warmup := flag.Duration("warmup", 24*time.Hour, "Warmup period for baseline scoring")
 	dbPath := flag.String("db", "", "Optional SQLite database for replay anomalies")
 	sourceID := flag.String("source-id", "", "Stable source name; required with --db")
@@ -60,12 +61,22 @@ func main() {
 		os.Exit(2)
 	}
 
+	if *replayFormat != "caddy" && *replayFormat != "flow" {
+		fmt.Fprintln(os.Stderr, "--replay-format must be caddy or flow")
+		os.Exit(2)
+	}
+
+	if *replayFormat == "flow" && *dbPath != "" {
+		fmt.Fprintln(os.Stderr, "--db is not supported with --replay-format=flow")
+		os.Exit(2)
+	}
+
 	if *dbPath != "" && *sourceID == "" {
 		fmt.Fprintln(os.Stderr, "--source-id is required when using --db")
 		os.Exit(2)
 	}
 
-	if err := runReplay(*replayPath, *warmup, *dbPath, *sourceID); err != nil {
+	if err := runReplay(*replayPath, *replayFormat, *warmup, *dbPath, *sourceID); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -86,7 +97,7 @@ func listAnomalies(path string) error {
 	return nil
 }
 
-func runReplay(path string, warmup time.Duration, dbPath, sourceID string) error {
+func runReplay(path string, format string, warmup time.Duration, dbPath, sourceID string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open replay file: %w", err)
@@ -116,11 +127,20 @@ func runReplay(path string, warmup time.Duration, dbPath, sourceID string) error
 	baseline := detect.NewBaseline(warmup)
 	var gate detect.Gate
 
+	replay := ingest.ReplayCaddy
+	if format == "flow" {
+		replay = ingest.ReplayFlow
+	}
+
 	emit := func(bin features.Bin) error {
+		if format == "flow" {
+			_, err := fmt.Fprintf(os.Stdout, "%s: %d flows, %d bytes, %d packets\n", bin.Start.Format(time.RFC3339), bin.Count, bin.BytesOut, bin.Packets)
+			return err
+		}
 		return printBin(bin, baseline, &gate, emitAnomaly)
 	}
 
-	stats, err := ingest.ReplayCaddy(file, func(record event.Event) error {
+	stats, err := replay(file, func(record event.Event) error {
 		return binner.Push(record, emit)
 	})
 	if err != nil {

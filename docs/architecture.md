@@ -14,4 +14,4 @@ The production target is one Go binary with static dashboard assets. Python is f
 | M3 | Dashboard, REST/SSE, and static asset embedding |
 | M4 | Container, release packaging, and published benchmarks |
 
-M0 is in progress: Caddy replay is wired, but generic JSON/flow replay and its fixture are still pending. The synthetic flow fixture is for correctness, not a detection accuracy claim.
+M0 is complete: the CLI can replay Caddy logs and synthetic flow JSONL. Flow replay uses a fixed field mapping and prints per-second totals; it does not collect live records, read mappings from YAML, or score flow anomalies. The synthetic flow fixture checks replay correctness, not detection accuracy.

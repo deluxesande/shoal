@@ -1,6 +1,6 @@
 # Shoal
 
-Shoal is an open-source project for detecting anomalies in structured logs and flow records at small network edges. This repository contains the first ingestion building block, not a working detector.
+Shoal is an open-source project for detecting anomalies in structured logs and flow records at small network edges. Shoal can replay Caddy logs to detect request-rate anomalies and replay flow logs to summarize traffic by second.
 
 ## Build the starter
 
@@ -24,7 +24,7 @@ The Go build creates `bin/anomalyd`. The web build creates `web/build/index.html
 | `web/` | Static SvelteKit and TypeScript placeholder |
 | `training/` | Offline Python workspace |
 | `examples/` | Reference source configuration |
-| `testdata/replay/` | Synthetic Caddy fixture and future replay data |
+| `testdata/replay/` | Synthetic Caddy and flow replay fixtures |
 | `docs/` | [Architecture and milestone order](docs/architecture.md) |
 
 `shoal.example.yaml` illustrates the proposed configuration. The binary does not load it.
@@ -34,8 +34,10 @@ The Go build creates `bin/anomalyd`. The web build creates `web/build/index.html
 ```mermaid
 flowchart LR
     Logs[Caddy JSONL] --> Replay[Replay and normalize]
-    Replay --> Bins[One-second request bins]
-    Bins --> HTTP[HTTP features]
+    Flows[Flow JSONL] --> Replay
+    Replay --> Bins[One-second bins]
+    Bins -->|Flow| Totals[Print flow, byte, and packet totals]
+    Bins -->|Caddy| HTTP[HTTP features]
     HTTP --> Baseline[Request-rate baseline]
     Baseline --> Gate[Dry-run alert gate]
     Gate --> Output[Print features, score, and decision]
@@ -48,7 +50,7 @@ flowchart LR
     UI -.-> Live[Live updates and embedded assets]
 ```
 
-Solid arrows run today. Replay computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. Empty windows contribute a rate of zero and an undefined `error_4xx_ratio` (`n/a`). Generic JSON and flow replay are still pending.
+Solid arrows run today. Caddy replay computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. Empty HTTP windows contribute a rate of zero and an undefined `error_4xx_ratio` (`n/a`).
 
 ### Try Caddy replay
 
@@ -57,6 +59,14 @@ go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
 ```
 
 Replay prints per-second HTTP features and the request-rate z-score, followed by `2018 accepted, 1 skipped` for the shared fixture. Warmup defaults to 24 hours of replay time. Add `--warmup=10s` to see two `would_alert=true` decisions, each followed by a JSON record with the request rate and z-score for both qualifying bins. A flag needs two consecutive ready bins with `|z| ≥ 4` and is subject to a 15-minute cooldown. See the [fixture timeline](testdata/replay/README.md) for the suppressed streaks. No alerts are sent.
+
+### Try flow replay
+
+```sh
+go run ./cmd/anomalyd --replay-format=flow --replay testdata/replay/flow.jsonl
+```
+
+Flow replay prints the flow count, bytes, and packets for each second, including seconds with no records. It uses a [fixed JSON field mapping](examples/netflow/README.md), does not score anomalies, and does not support `--db`. See the [fixture and expected output](testdata/replay/README.md#flow-fixture).
 
 ### Populate the dashboard demo database
 

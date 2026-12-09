@@ -1,0 +1,4 @@
+{"time":"2026-01-01T00:00:00.100Z","src_addr":"192.0.2.10","dst_addr":"198.51.100.20","dst_port":443,"bytes":100,"packets":2}
+{"time":
+{"time":"2026-01-01T00:00:00.800Z","src_addr":"192.0.2.11","dst_addr":"198.51.100.20","dst_port":443,"bytes":50,"packets":1}
+{"time":"2026-01-01T00:00:02Z","src_addr":"192.0.2.10","dst_addr":"198.51.100.20","dst_port":443,"bytes":30,"packets":1}

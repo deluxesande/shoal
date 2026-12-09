@@ -16,7 +16,7 @@ sources:
       dst_ip: "$.dst_addr"
       dst_port: "$.dst_port"
       bytes_out: "$.bytes"
-      packets: "$.pkts"
+      packets: "$.packets"
 
 bin:
   seconds: 1
