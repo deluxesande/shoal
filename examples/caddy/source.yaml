@@ -1,0 +1,5 @@
+sources:
+  - id: edge
+    type: caddy_file
+    path: /var/log/caddy/access.log
+    profile: http
