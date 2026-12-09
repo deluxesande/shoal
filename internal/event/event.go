@@ -15,4 +15,8 @@ type Event struct {
 	Path     string
 	Status   int
 	BytesOut int64
+
+	DstIP   netip.Addr
+	DstPort uint16
+	Packets int64
 }
