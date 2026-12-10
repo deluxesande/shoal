@@ -133,8 +133,8 @@ func listAnomalies(path string) error {
 	return nil
 }
 
-// runFollow loads a Caddy source and prints summaries of newly appended valid
-// requests until interrupted. It does not score or store live anomalies.
+// runFollow loads a Caddy source and prints request counts for closed
+// one-second bins. It does not score or store live anomalies.
 func runFollow(configPath string) error {
 	source, err := config.LoadCaddySource(configPath)
 	if err != nil {
@@ -144,18 +144,19 @@ func runFollow(configPath string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	var binner features.Binner
+	emit := func(bin features.Bin) error {
+		_, err := fmt.Printf("%s: source=%q requests=%d\n", bin.Start.Format(time.RFC3339), source.ID, bin.Count)
+		return err
+	}
+
 	err = ingest.FollowFile(ctx, source.Path, func(line []byte) error {
 		record, err := caddy.ParseLine(line)
 		if err != nil {
 			return nil // Skip malformed records, as replay does.
 		}
 
-		_, err = fmt.Printf("%s: source=%q status=%d bytes_out=%d\n",
-			record.TS.Format(time.RFC3339Nano),
-			source.ID,
-			record.Status,
-			record.BytesOut)
-		return err
+		return binner.Push(record, emit)
 	})
 
 	if errors.Is(err, context.Canceled) {

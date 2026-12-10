@@ -50,3 +50,47 @@ func TestBinnerSumsFlowTotals(t *testing.T) {
 		}
 	}
 }
+
+func TestBinnerAdvanceEmitsQuietSeconds(t *testing.T) {
+	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	var binner features.Binner
+	var bins []features.Bin
+
+	emit := func(bin features.Bin) error {
+		bins = append(bins, bin)
+		return nil
+	}
+
+	for _, offset := range []time.Duration{100 * time.Millisecond, 800 * time.Millisecond} {
+		record := event.Event{TS: start.Add(offset)}
+		if err := binner.Push(record, emit); err != nil {
+			t.Fatalf("push record: %v", err)
+		}
+	}
+
+	cutoff := start.Add(3*time.Second + 500*time.Millisecond)
+	if err := binner.Advance(cutoff, emit); err != nil {
+		t.Fatalf("advance binner: %v", err)
+	}
+
+	want := []features.Bin{
+		{Start: start, Count: 2},
+		{Start: start.Add(time.Second), Count: 0},
+		{Start: start.Add(2 * time.Second), Count: 0},
+	}
+	if len(bins) != len(want) {
+		t.Fatalf("got %d bins, want %d", len(bins), len(want))
+	}
+	for i, bin := range bins {
+		if !bin.Start.Equal(want[i].Start) || bin.Count != want[i].Count {
+			t.Errorf("bin %d: got %+v, want %+v", i, bin, want[i])
+		}
+	}
+
+	if err := binner.Advance(cutoff, emit); err != nil {
+		t.Fatalf("advance to the same cutoff: %v", err)
+	}
+	if len(bins) != len(want) {
+		t.Errorf("advancing twice emitted duplicates: got %d bins, want %d", len(bins), len(want))
+	}
+}

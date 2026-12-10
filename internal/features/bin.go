@@ -49,6 +49,7 @@ func (b Bin) HTTPFeatures() HTTPFeatures {
 // value is ready to use.
 type Binner struct {
 	current Bin
+	started bool
 }
 
 // Push adds a record to its one-second bin. When a record starts a later bin,
@@ -57,29 +58,17 @@ type Binner struct {
 // Use Flush to retrieve the final bin when no more records will arrive.
 func (b *Binner) Push(record event.Event, emit func(Bin) error) error {
 	start := record.TS.UTC().Truncate(binWidth)
-	if b.current.Count > 0 && start.Before(b.current.Start) {
-		return fmt.Errorf("request belongs to an earlier replay window")
-	}
 
-	if b.current.Count == 0 {
+	if !b.started {
 		b.current = Bin{Start: start}
-	} else if start.After(b.current.Start) {
-		// Emit the current bin and any empty bins in between.
-		if start.Sub(b.current.Start) > (maxEmptyBins+1)*binWidth {
-			return fmt.Errorf("replay gap exceeds %d empty bins", maxEmptyBins)
+		b.started = true
+	} else {
+		if start.Before(b.current.Start) {
+			return fmt.Errorf("record %v is before current bin %v", record.TS, b.current.Start)
 		}
-
-		if err := emit(b.current); err != nil {
+		if err := b.Advance(start, emit); err != nil {
 			return err
 		}
-
-		for next := b.current.Start.Add(binWidth); next.Before(start); next = next.Add(binWidth) {
-			if err := emit(Bin{Start: next}); err != nil {
-				return err
-			}
-		}
-
-		b.current = Bin{Start: start}
 	}
 
 	b.current.Count++
@@ -87,6 +76,29 @@ func (b *Binner) Push(record event.Event, emit func(Bin) error) error {
 	b.current.Packets += record.Packets
 	if record.Status >= 400 && record.Status < 500 {
 		b.current.ClientErrors++
+	}
+
+	return nil
+}
+
+// Advance emits bins whose end time is at or before cutoff, including empty
+// bins. It does nothing before the first record. A single call can close at
+// most maxEmptyBins+1 bins.
+func (b *Binner) Advance(cutoff time.Time, emit func(Bin) error) error {
+	if !b.started {
+		return nil
+	}
+
+	end := cutoff.UTC().Truncate(binWidth)
+	if end.Sub(b.current.Start) > (maxEmptyBins+1)*binWidth {
+		return fmt.Errorf("cannot advance more than %d bins at once", maxEmptyBins+1)
+	}
+
+	for b.current.Start.Before(end) {
+		if err := emit(b.current); err != nil {
+			return err
+		}
+		b.current = Bin{Start: b.current.Start.Add(binWidth)}
 	}
 
 	return nil
@@ -101,5 +113,6 @@ func (b *Binner) Flush() (Bin, bool) {
 
 	closed := b.current
 	b.current = Bin{}
+	b.started = false
 	return closed, true
 }
