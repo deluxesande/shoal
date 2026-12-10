@@ -1,17 +1,22 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"time"
 
 	"github.com/deluxesande/shoal/internal/api"
+	"github.com/deluxesande/shoal/internal/config"
 	"github.com/deluxesande/shoal/internal/detect"
 	"github.com/deluxesande/shoal/internal/event"
 	"github.com/deluxesande/shoal/internal/features"
 	"github.com/deluxesande/shoal/internal/ingest"
+	"github.com/deluxesande/shoal/internal/ingest/caddy"
 	"github.com/deluxesande/shoal/internal/store"
 )
 
@@ -23,7 +28,38 @@ func main() {
 	sourceID := flag.String("source-id", "", "Stable source name; required with --db")
 	list := flag.Bool("list-anomalies", false, "List the 20 most recent saved anomalies")
 	serve := flag.Bool("serve", false, "Serve saved anomalies on 127.0.0.1:8080")
+	checkConfig := flag.String("check-config", "", "Validate a Caddy source YAML config and exit")
+	followConfig := flag.String("follow-config", "", "Follow the Caddy access log named in a YAML config")
 	flag.Parse()
+
+	if *followConfig != "" {
+		if *checkConfig != "" || *replayPath != "" || *list || *serve || *dbPath != "" {
+			fmt.Fprintln(os.Stderr, "--follow-config cannot be combined with --check-config, --replay, --serve, --list-anomalies, or --db")
+			os.Exit(2)
+		}
+
+		if err := runFollow(*followConfig); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if *checkConfig != "" {
+		if *replayPath != "" || *list || *serve || *dbPath != "" {
+			fmt.Fprintln(os.Stderr, "--check-config cannot be combined with --replay, --serve, --list-anomalies, or --db")
+			os.Exit(2)
+		}
+
+		source, err := config.LoadCaddySource(*checkConfig)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		fmt.Printf("Config OK: source %q reads %q\n", source.ID, source.Path)
+		return
+	}
 
 	if *serve {
 		if *dbPath == "" || *replayPath != "" || *list {
@@ -95,6 +131,36 @@ func listAnomalies(path string) error {
 		}
 	}
 	return nil
+}
+
+func runFollow(configPath string) error {
+	source, err := config.LoadCaddySource(configPath)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	err = ingest.FollowFile(ctx, source.Path, func(line []byte) error {
+		record, err := caddy.ParseLine(line)
+		if err != nil {
+			return nil // Skip malformed records, as replay does.
+		}
+
+		_, err = fmt.Printf("%s: source=%q status=%d bytes_out=%d\n",
+			record.TS.Format(time.RFC3339Nano),
+			source.ID,
+			record.Status,
+			record.BytesOut)
+		return err
+	})
+
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
+
+	return err
 }
 
 func runReplay(path string, format string, warmup time.Duration, dbPath, sourceID string) error {
