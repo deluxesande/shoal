@@ -1,3 +1,5 @@
+// Package store persists anomaly evidence in SQLite and reads it back for
+// the CLI and local API.
 package store
 
 import (
@@ -14,10 +16,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// Store owns a writable anomaly database opened by Open.
 type Store struct {
 	db *sql.DB
 }
 
+// StoredAnomaly is a saved detection with its source, timestamp, and JSON evidence.
 type StoredAnomaly struct {
 	ID         string          `json:"id"`
 	SourceID   string          `json:"source_id"`
@@ -26,6 +30,8 @@ type StoredAnomaly struct {
 	Evidence   json.RawMessage `json:"evidence"`
 }
 
+// Open opens a writable SQLite database and creates the anomalies table if
+// needed. The caller must close the returned Store.
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -49,10 +55,13 @@ func Open(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// Close releases the database connection.
 func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// Save stores anomaly evidence under sourceID. Saving the same source,
+// feature, and pair of bin timestamps again leaves the original row intact.
 func (s *Store) Save(sourceID string, anomaly detect.Anomaly) error {
 	first := anomaly.FirstBin.UTC().Format(time.RFC3339Nano)
 	last := anomaly.LastBin.UTC().Format(time.RFC3339Nano)
@@ -76,6 +85,8 @@ func (s *Store) Save(sourceID string, anomaly detect.Anomaly) error {
 	return nil
 }
 
+// ListRecent reads up to 20 saved anomalies in descending detection-time
+// order from an existing database. It does not create or modify the database.
 func ListRecent(path string) ([]StoredAnomaly, error) {
 	absolutePath, err := filepath.Abs(path)
 	if err != nil {

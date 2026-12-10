@@ -15,6 +15,10 @@ const (
 	maxFollowLineBytes = 1024 * 1024
 )
 
+// FollowFile starts at the end of path and passes each new, complete line to
+// consume without its line ending. At EOF it waits for more data, keeping any
+// partial line. It stops on cancellation or error and does not handle log
+// rotation or truncation.
 func FollowFile(ctx context.Context, path string, consume func([]byte) error) error {
 	return followFile(ctx, path, waitForAppend, consume)
 }

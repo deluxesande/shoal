@@ -1,3 +1,4 @@
+// Package api exposes saved anomalies to local dashboard clients.
 package api
 
 import (
@@ -11,6 +12,9 @@ import (
 
 const localAddress = "127.0.0.1:8080"
 
+// Serve runs a read-only HTTP API at 127.0.0.1:8080 so it is not exposed to
+// other machines. GET /api/events returns recent anomalies from dbPath. The
+// server does not create the database or serve dashboard assets.
 func Serve(dbPath string) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {

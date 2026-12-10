@@ -1,3 +1,5 @@
+// Package features groups normalized records into time bins and derives
+// features from the resulting counts.
 package features
 
 import (
@@ -12,6 +14,7 @@ const (
 	maxEmptyBins = 3600
 )
 
+// Bin holds the counts and traffic totals for one UTC second.
 type Bin struct {
 	Start        time.Time
 	Count        int
@@ -20,12 +23,16 @@ type Bin struct {
 	Packets      int64
 }
 
+// HTTPFeatures holds the request rate and, when defined, the fraction of
+// requests with a 4xx status.
 type HTTPFeatures struct {
 	RequestRate      float64
 	Error4xxRatio    float64
 	HasError4xxRatio bool
 }
 
+// HTTPFeatures computes the HTTP metrics for b. An empty bin has a zero
+// request rate and HasError4xxRatio is false because there are no requests.
 func (b Bin) HTTPFeatures() HTTPFeatures {
 	result := HTTPFeatures{
 		RequestRate: float64(b.Count) / binWidth.Seconds(),
@@ -38,10 +45,16 @@ func (b Bin) HTTPFeatures() HTTPFeatures {
 	return result
 }
 
+// Binner accumulates one stream of records in UTC one-second bins. Its zero
+// value is ready to use.
 type Binner struct {
 	current Bin
 }
 
+// Push adds a record to its one-second bin. When a record starts a later bin,
+// Push emits the previous bin and any empty bins between them. It rejects
+// records from an earlier bin and gaps requiring more than 3,600 empty bins.
+// Use Flush to retrieve the final bin when no more records will arrive.
 func (b *Binner) Push(record event.Event, emit func(Bin) error) error {
 	start := record.TS.UTC().Truncate(binWidth)
 	if b.current.Count > 0 && start.Before(b.current.Start) {
@@ -79,6 +92,8 @@ func (b *Binner) Push(record event.Event, emit func(Bin) error) error {
 	return nil
 }
 
+// Flush returns and clears the current bin. It reports false if there are
+// no pending records.
 func (b *Binner) Flush() (Bin, bool) {
 	if b.current.Count == 0 {
 		return Bin{}, false

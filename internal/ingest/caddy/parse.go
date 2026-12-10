@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+// Package caddy normalizes Caddy JSON access logs into HTTP events.
 package caddy
 
 import (
@@ -24,7 +25,9 @@ type accessLog struct {
 	Status int    `json:"status"`
 }
 
-// ParseLine converts one Caddy JSON access log into an HTTP event.
+// ParseLine validates and converts one Caddy JSON access log line into an
+// HTTP event. It uses request.client_ip as the source address and removes
+// the query string from the request path.
 func ParseLine(line []byte) (event.Event, error) {
 	var record accessLog
 	if err := json.Unmarshal(line, &record); err != nil {

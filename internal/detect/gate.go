@@ -11,12 +11,14 @@ const (
 	alertCoolDown        = 15 * time.Minute
 )
 
+// BinEvidence records the observed value and z-score for a qualifying bin.
 type BinEvidence struct {
 	Start time.Time `json:"start"`
 	Value float64   `json:"value"`
 	Z     float64   `json:"z"`
 }
 
+// Anomaly describes a qualifying streak and the thresholds that produced it.
 type Anomaly struct {
 	Feature         string                            `json:"feature"`
 	FirstBin        time.Time                         `json:"first_bin"`
@@ -27,13 +29,18 @@ type Anomaly struct {
 	Bins            [alertConsecutiveBins]BinEvidence `json:"bins"`
 }
 
+// Gate tracks qualifying request-rate bins and cooldown for one stream.
+// Its zero value is ready to use.
 type Gate struct {
 	streak    int
 	lastAlert time.Time
 	bins      [alertConsecutiveBins]BinEvidence
 }
 
-// Observe flags the first bin that completes a qualifying streak.
+// Observe takes one bin at a time in order, including empty bins. It reports
+// an anomaly on the second consecutive ready bin with |Z| >= 4, unless the
+// 15-minute cooldown is active. A streak suppressed by cooldown cannot alert
+// later; a nonqualifying bin must reset it first.
 func (g *Gate) Observe(at time.Time, requestRate float64, score Score) (Anomaly, bool) {
 	if !score.Ready || !score.HasScore || math.Abs(score.Z) < alertThresholdZ {
 		g.streak = 0

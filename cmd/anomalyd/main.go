@@ -133,6 +133,8 @@ func listAnomalies(path string) error {
 	return nil
 }
 
+// runFollow loads a Caddy source and prints summaries of newly appended valid
+// requests until interrupted. It does not score or store live anomalies.
 func runFollow(configPath string) error {
 	source, err := config.LoadCaddySource(configPath)
 	if err != nil {
@@ -163,6 +165,8 @@ func runFollow(configPath string) error {
 	return err
 }
 
+// runReplay processes a finite JSONL file in event time. Caddy replay scores
+// request rates and can persist anomalies; flow replay prints per-second totals.
 func runReplay(path string, format string, warmup time.Duration, dbPath, sourceID string) error {
 	file, err := os.Open(path)
 	if err != nil {

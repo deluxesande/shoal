@@ -1,3 +1,4 @@
+// Package genericjson normalizes flow records using Shoal's fixed JSON mapping.
 package genericjson
 
 import (
@@ -18,6 +19,9 @@ type flowRecord struct {
 	Packets *int64  `json:"packets"`
 }
 
+// ParseLine reads one flow record with an RFC3339 time, source and destination
+// addresses, a destination port, and non-negative bytes and packets. Missing
+// counters are invalid; explicit zero counts are allowed.
 func ParseLine(line []byte) (event.Event, error) {
 	var record flowRecord
 	if err := json.Unmarshal(line, &record); err != nil {

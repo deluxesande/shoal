@@ -1,3 +1,4 @@
+// Package config reads and validates Shoal's supported YAML source settings.
 package config
 
 import (
@@ -9,6 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// CaddySource identifies a Caddy JSON access log and its HTTP profile.
+// ID identifies the source independently of its file path.
 type CaddySource struct {
 	ID      string `yaml:"id"`
 	Type    string `yaml:"type"`
@@ -20,6 +23,9 @@ type configFile struct {
 	Sources []CaddySource `yaml:"sources"`
 }
 
+// LoadCaddySource reads one YAML document describing exactly one Caddy source.
+// It rejects unknown fields and requires a nonblank ID and path, the caddy_file
+// source type, and the http profile. It does not open or check the log file.
 func LoadCaddySource(path string) (CaddySource, error) {
 	file, err := os.Open(path)
 	if err != nil {
