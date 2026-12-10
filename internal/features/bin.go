@@ -3,6 +3,7 @@
 package features
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,6 +14,9 @@ const (
 	binWidth     = time.Second
 	maxEmptyBins = 3600
 )
+
+// ErrClosedBin means a record belongs to a bin that has already been emitted.
+var ErrClosedBin = errors.New("record belongs to a closed bin")
 
 // Bin holds the counts and traffic totals for one UTC second.
 type Bin struct {
@@ -64,7 +68,7 @@ func (b *Binner) Push(record event.Event, emit func(Bin) error) error {
 		b.started = true
 	} else {
 		if start.Before(b.current.Start) {
-			return fmt.Errorf("record %v is before current bin %v", record.TS, b.current.Start)
+			return fmt.Errorf("%w: record %v is before current bin %v", ErrClosedBin, record.TS, b.current.Start)
 		}
 		if err := b.Advance(start, emit); err != nil {
 			return err

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"time"
@@ -133,8 +134,8 @@ func listAnomalies(path string) error {
 	return nil
 }
 
-// runFollow loads a Caddy source and prints request counts for closed
-// one-second bins. It does not score or store live anomalies.
+// runFollow loads a Caddy source and prints counts for closed one-second
+// bins, including quiet seconds. It does not score or store live anomalies.
 func runFollow(configPath string) error {
 	source, err := config.LoadCaddySource(configPath)
 	if err != nil {
@@ -142,7 +143,36 @@ func runFollow(configPath string) error {
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+	records := make(chan event.Event)
+	followResult := make(chan error, 1)
+	followStopped := make(chan struct{})
+
+	go func() {
+		defer close(followStopped)
+
+		followResult <- ingest.FollowFile(ctx, source.Path, func(line []byte) error {
+			record, err := caddy.ParseLine(line)
+			if err != nil {
+				return nil // Skip malformed records, as replay does.
+			}
+
+			select {
+			case records <- record:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+
+	defer func() {
+		stop()
+		<-followStopped
+	}()
+
+	const closeDelay = 2 * time.Second
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 
 	var binner features.Binner
 	emit := func(bin features.Bin) error {
@@ -150,20 +180,35 @@ func runFollow(configPath string) error {
 		return err
 	}
 
-	err = ingest.FollowFile(ctx, source.Path, func(line []byte) error {
-		record, err := caddy.ParseLine(line)
-		if err != nil {
-			return nil // Skip malformed records, as replay does.
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+
+		case err := <-followResult:
+			if errors.Is(err, context.Canceled) {
+				return nil
+			}
+
+			return err
+
+		case record := <-records:
+			err := binner.Push(record, emit)
+			if errors.Is(err, features.ErrClosedBin) {
+				log.Printf("source %q: skipping late record: %v", source.ID, err)
+				continue
+			}
+
+			if err != nil {
+				return err
+			}
+
+		case now := <-ticker.C:
+			if err := binner.Advance(now.Add(-closeDelay), emit); err != nil {
+				return err
+			}
 		}
-
-		return binner.Push(record, emit)
-	})
-
-	if errors.Is(err, context.Canceled) {
-		return nil
 	}
-
-	return err
 }
 
 // runReplay processes a finite JSONL file in event time. Caddy replay scores
