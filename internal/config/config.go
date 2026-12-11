@@ -13,10 +13,11 @@ import (
 // CaddySource identifies a Caddy JSON access log and its HTTP profile.
 // ID identifies the source independently of its file path.
 type CaddySource struct {
-	ID      string `yaml:"id"`
-	Type    string `yaml:"type"`
-	Path    string `yaml:"path"`
-	Profile string `yaml:"profile"`
+	ID         string `yaml:"id"`
+	Type       string `yaml:"type"`
+	Path       string `yaml:"path"`
+	Profile    string `yaml:"profile"`
+	WebhookURL string `yaml:"webhook_url"`
 }
 
 type configFile struct {

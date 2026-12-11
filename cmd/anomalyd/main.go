@@ -9,8 +9,10 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"time"
 
+	"github.com/deluxesande/shoal/internal/alert"
 	"github.com/deluxesande/shoal/internal/api"
 	"github.com/deluxesande/shoal/internal/config"
 	"github.com/deluxesande/shoal/internal/detect"
@@ -59,6 +61,11 @@ func main() {
 
 		source, err := config.LoadCaddySource(*checkConfig)
 		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		if _, err := configureWebhook(source.WebhookURL); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -139,6 +146,14 @@ func listAnomalies(path string) error {
 	return nil
 }
 
+func configureWebhook(endpoint string) (*alert.Webhook, error) {
+	if endpoint == "" {
+		return nil, nil
+	}
+
+	return alert.NewWebhook(endpoint, 5*time.Second)
+}
+
 // runFollow loads a Caddy source and prints counts for closed one-second
 // bins, including quiet seconds. It does not score or store live anomalies.
 func runFollow(configPath string, warmup time.Duration, dbPath string) error {
@@ -147,14 +162,35 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 		return err
 	}
 
+	webhook, err := configureWebhook(source.WebhookURL)
+	if err != nil {
+		return err
+	}
+
+	if webhook != nil && dbPath == "" {
+		return fmt.Errorf("--db is required when webhook_url is configured")
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+
+	var workers sync.WaitGroup
+	defer func() {
+		stop()
+		workers.Wait()
+	}()
+
+	var deliveries chan detect.Anomaly
+	if webhook != nil {
+		deliveries = make(chan detect.Anomaly, 16)
+		workers.Go(func() {
+			deliverWebhooks(ctx, webhook, source.ID, deliveries)
+		})
+	}
+
 	records := make(chan event.Event)
 	followResult := make(chan error, 1)
-	followStopped := make(chan struct{})
 
-	go func() {
-		defer close(followStopped)
-
+	workers.Go(func() {
 		followResult <- ingest.FollowFile(ctx, source.Path, func(line []byte) error {
 			record, err := caddy.ParseLine(line)
 			if err != nil {
@@ -168,12 +204,7 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 				return ctx.Err()
 			}
 		})
-	}()
-
-	defer func() {
-		stop()
-		<-followStopped
-	}()
+	})
 
 	const closeDelay = 2 * time.Second
 	ticker := time.NewTicker(time.Second)
@@ -193,6 +224,14 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 		if db != nil {
 			if err := db.Save(source.ID, anomaly); err != nil {
 				return err
+			}
+		}
+
+		if deliveries != nil {
+			select {
+			case deliveries <- anomaly:
+			default:
+				log.Printf("source %q: webhook queue full; anomaly saved but delivery skipped", source.ID)
 			}
 		}
 
@@ -233,6 +272,23 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 		case now := <-ticker.C:
 			if err := binner.Advance(now.Add(-closeDelay), emit); err != nil {
 				return err
+			}
+		}
+	}
+}
+
+func deliverWebhooks(ctx context.Context, webhook *alert.Webhook, sourceID string, deliveries <-chan detect.Anomaly) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case anomaly := <-deliveries:
+			if ctx.Err() != nil {
+				return
+			}
+			if err := webhook.Send(ctx, sourceID, anomaly); err != nil && ctx.Err() == nil {
+				log.Printf("source %q: webhook delivery failed: %v", sourceID, err)
 			}
 		}
 	}

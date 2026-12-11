@@ -4,7 +4,7 @@ Shoal is an open-source project for detecting anomalies in structured logs and f
 
 ## Build the starter
 
-Requires Go 1.24+ and, for the static web placeholder, Bun 1.4+. Python 3.12+ is reserved for offline training and is not needed for either build.
+Requires Go 1.25+ and, for the web dashboard, Bun 1.4+. Python is not required for either build. Offline training uses Python 3.12+; the optional live integration tests use Python 3 on Linux.
 
 ```sh
 make build test lint
