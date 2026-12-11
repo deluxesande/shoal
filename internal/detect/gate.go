@@ -40,7 +40,7 @@ type Gate struct {
 // Observe takes one bin at a time in order, including empty bins. It reports
 // an anomaly on the second consecutive ready bin with |Z| >= 4, unless the
 // 15-minute cooldown is active. A streak suppressed by cooldown cannot alert
-// later; a nonqualifying bin must reset it first.
+// later; a non-qualifying bin must reset it first.
 func (g *Gate) Observe(at time.Time, requestRate float64, score Score) (Anomaly, bool) {
 	if !score.Ready || !score.HasScore || math.Abs(score.Z) < alertThresholdZ {
 		g.streak = 0

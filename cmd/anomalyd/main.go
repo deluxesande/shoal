@@ -34,12 +34,17 @@ func main() {
 	flag.Parse()
 
 	if *followConfig != "" {
-		if *checkConfig != "" || *replayPath != "" || *list || *serve || *dbPath != "" {
-			fmt.Fprintln(os.Stderr, "--follow-config cannot be combined with --check-config, --replay, --serve, --list-anomalies, or --db")
+		if *checkConfig != "" || *replayPath != "" || *list || *serve {
+			fmt.Fprintln(os.Stderr, "--follow-config cannot be combined with --check-config, --replay, --serve, --list-anomalies")
 			os.Exit(2)
 		}
 
-		if err := runFollow(*followConfig); err != nil {
+		if *sourceID != "" {
+			fmt.Fprintln(os.Stderr, "--follow-config uses the source id from YAML; omit --source-id")
+			os.Exit(2)
+		}
+
+		if err := runFollow(*followConfig, *warmup, *dbPath); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -136,7 +141,7 @@ func listAnomalies(path string) error {
 
 // runFollow loads a Caddy source and prints counts for closed one-second
 // bins, including quiet seconds. It does not score or store live anomalies.
-func runFollow(configPath string) error {
+func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 	source, err := config.LoadCaddySource(configPath)
 	if err != nil {
 		return err
@@ -174,10 +179,32 @@ func runFollow(configPath string) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
+	var db *store.Store
+	if dbPath != "" {
+		db, err = store.Open(dbPath)
+		if err != nil {
+			return err
+		}
+
+		defer db.Close()
+	}
+
+	emitAnomaly := func(anomaly detect.Anomaly) error {
+		if db != nil {
+			if err := db.Save(source.ID, anomaly); err != nil {
+				return err
+			}
+		}
+
+		return json.NewEncoder(os.Stdout).Encode(anomaly)
+	}
+
 	var binner features.Binner
+	baseline := detect.NewBaseline(warmup)
+	var gate detect.Gate
+
 	emit := func(bin features.Bin) error {
-		_, err := fmt.Printf("%s: source=%q requests=%d\n", bin.Start.Format(time.RFC3339), source.ID, bin.Count)
-		return err
+		return printBin(bin, baseline, &gate, emitAnomaly)
 	}
 
 	for {
