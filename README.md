@@ -7,10 +7,10 @@ Shoal detects unusual request rates in live or recorded Caddy JSON access logs. 
 Requires Go 1.25+ and, for the web dashboard, Bun 1.4+. Python is not required for either build. Offline training uses Python 3.12+; the optional live integration tests use Python 3 on Linux.
 
 ```sh
-make build test lint
+just build test lint
 bun install --cwd web --frozen-lockfile
 bun run --cwd web --bun check
-make web
+just web
 ```
 
 The Go build creates `bin/anomalyd`. The web build creates `web/build/index.html`. The web assets are not embedded in the Go binary yet.

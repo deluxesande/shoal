@@ -16,4 +16,4 @@ The production target is one Go binary with static dashboard assets. Python is f
 
 M0 is complete: the CLI can replay Caddy logs and synthetic flow JSONL. Flow replay uses a fixed field mapping and prints per-second totals; it does not collect live records, read mappings from YAML, or score flow anomalies. The synthetic flow fixture checks replay correctness, not detection accuracy.
 
-M1's core pipeline is implemented for a single Caddy source. `make test-live test-live-webhook` exercises live detection, SQLite evidence, and successful and failed webhook delivery on Linux. M3 already has a local REST endpoint and a read-only dashboard; SSE and asset embedding are not implemented.
+M1's core pipeline is implemented for a single Caddy source. `just test-live test-live-webhook` exercises live detection, SQLite evidence, and successful and failed webhook delivery on Linux. M3 already has a local REST endpoint and a read-only dashboard; SSE and asset embedding are not implemented.
