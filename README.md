@@ -1,124 +1,143 @@
 # Shoal
 
-Shoal detects unusual request rates in live or recorded Caddy JSON access logs. It can save anomaly evidence in SQLite and notify a webhook when it detects a live anomaly. It also replays flow logs to summarize traffic by second, but does not score flow anomalies.
+**Find unusual traffic in your Caddy access logs.** Shoal is an open-source detector for operators who want to know when request volume suddenly rises or drops. It runs on your machine, learns what normal traffic looks like, and shows the request counts and scores behind each alert. You can inspect the evidence locally or send it to a webhook.
 
-## Build Shoal
+Shoal reads Caddy JSON access logs. It does not inspect packets, block requests, or send raw access logs to the webhook.
 
-Requires Go 1.25+ and, for the web dashboard, Bun 1.4+. Python is not required for either build. Offline training uses Python 3.12+; the optional live integration tests use Python 3 on Linux.
+## Install
+
+Download the binary for your machine from the [v1.0.0 release](https://github.com/deluxesande/shoal/releases/tag/v1.0.0). Running it does not require Go, Python, or Bun.
+
+| Platform | Intel/AMD (x86-64) | ARM64 |
+| --- | --- | --- |
+| Linux | `anomalyd-linux-amd64` | `anomalyd-linux-arm64` |
+| macOS | `anomalyd-darwin-amd64` | `anomalyd-darwin-arm64` (Apple silicon) |
+| Windows | `anomalyd-windows-amd64.exe` | `anomalyd-windows-arm64.exe` |
+
+The Linux x86-64 build has been tested on its target platform. The other binaries are cross-compiled; native runtime testing is not complete.
+
+### Linux and macOS
+
+Set `asset` to the filename from the table, then run:
 
 ```sh
-make build test lint
-bun install --cwd web --frozen-lockfile
-bun run --cwd web --bun check
-make web
+release=https://github.com/deluxesande/shoal/releases/download/v1.0.0
+asset=anomalyd-linux-amd64
+curl -fLO "$release/$asset" && curl -fLO "$release/SHA256SUMS"
+
+verify() {
+  if [ "$(uname -s)" = Darwin ]; then
+    shasum -a 256 -c
+  else
+    sha256sum -c
+  fi
+}
+
+grep -F "  $asset" SHA256SUMS | verify &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 "$asset" "$HOME/.local/bin/anomalyd"
 ```
 
-The Go build creates `bin/anomalyd`. The web build creates `web/build/index.html`. The web assets are not embedded in the Go binary yet.
+Make sure `~/.local/bin` is on your `PATH`, or run `~/.local/bin/anomalyd` directly. The macOS binaries are not notarized.
 
-## Layout
+### Windows PowerShell
 
-| Path | Role |
-| --- | --- |
-| `cmd/anomalyd/` | Go entry point |
-| `internal/` | Source configuration, ingestion, binning, detection, SQLite storage, webhook delivery, and the local API |
-| `web/` | Read-only SvelteKit dashboard for saved anomalies |
-| `training/` | Offline Python workspace |
-| `examples/` | Reference source configuration |
-| `testdata/replay/` | Synthetic Caddy and flow replay fixtures |
-| `docs/` | [Architecture and milestone order](docs/architecture.md) |
+Set `$asset` to the `.exe` for your machine. This verifies the download and saves it as `anomalyd.exe` in the current directory:
 
-Use [`examples/caddy/source.yaml`](examples/caddy/source.yaml) for live detection. [`shoal.example.yaml`](shoal.example.yaml) sketches future settings and is not a valid runtime config.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Live[Caddy access log] --> Follow[Follow new lines]
-    Caddy[Caddy JSONL] --> Replay[Replay]
-    Follow --> HTTP[One-second HTTP bins]
-    Replay --> HTTP
-    HTTP --> Baseline[Request-rate baseline]
-    Baseline --> Gate[Anomaly gate]
-    Gate --> Output[Print anomaly evidence]
-    Gate -->|With --db| Store[SQLite anomaly evidence]
-    Store -->|Live only, if configured| Webhook[Webhook]
-    Store --> API[Local REST endpoint]
-    API --> UI[Read-only dashboard]
-    Flows[Flow JSONL] --> FlowReplay[Replay and total flows by second]
+```powershell
+$release = 'https://github.com/deluxesande/shoal/releases/download/v1.0.0'
+$asset = 'anomalyd-windows-amd64.exe'
+Invoke-WebRequest "$release/$asset" -OutFile $asset -ErrorAction Stop
+Invoke-WebRequest "$release/SHA256SUMS" -OutFile SHA256SUMS -ErrorAction Stop
+$entry = Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $asset") }
+if (-not $entry -or (Get-FileHash $asset -Algorithm SHA256).Hash -ine ($entry -split '\s+')[0]) {
+    throw 'SHA-256 verification failed'
+}
+Copy-Item $asset anomalyd.exe
 ```
 
-The Caddy detector computes `request_rate` and `error_4xx_ratio`, but only scores `request_rate`. Empty HTTP windows have a request rate of zero and an undefined `error_4xx_ratio` (`n/a`).
+Use `.\anomalyd.exe` in place of `anomalyd` in the examples below. For the Caddy config, use an absolute Windows log path such as `C:/logs/caddy/access.log`.
+
+To build from source on any of these platforms, clone this repository and run `go build ./cmd/anomalyd` with Go 1.25 or newer.
 
 ## Detect anomalies in a live Caddy log
 
-Enable JSON access logging in Caddy and make sure the existing log file is readable by Shoal. From the repository root:
+Enable JSON access logging in Caddy. Save the following as `caddy.yaml` and set `path` to an existing log file Shoal can read:
 
-```sh
-cp examples/caddy/source.yaml caddy.local.yaml
-# Edit caddy.local.yaml to point to your Caddy access log.
-./bin/anomalyd --check-config caddy.local.yaml
-./bin/anomalyd --follow-config caddy.local.yaml --db shoal.db
+```yaml
+sources:
+  - id: edge
+    type: caddy_file
+    path: /var/log/caddy/access.log
+    profile: http
 ```
 
-The config accepts exactly one `caddy_file` source with the `http` profile. `--check-config` validates the settings without opening the log or contacting a webhook. Live mode starts at the end of the existing file, follows rename-and-create rotation, and does not support in-place truncation (`copytruncate`). Stop a foreground run with Ctrl-C. Live follow mode also handles `SIGTERM` from service managers.
+```sh
+anomalyd --check-config caddy.yaml
+anomalyd --follow-config caddy.yaml --db shoal.db
+```
 
-Warmup defaults to 24 hours from the first observed bin. The detector flags the second consecutive ready bin with `|z| ≥ 4`, subject to a 15-minute cooldown. Omit `--db` to print evidence without saving it; SQLite stores anomaly evidence, not raw logs.
+```text
+Caddy writes a request
+         ↓
+Shoal reads the new log line
+         ↓
+Shoal counts requests per second
+```
 
-To enable webhook delivery, add `webhook_url` to the source entry and keep `--db`. Delivery is best-effort: there are no retries or restart recovery. Use `--db shoal.db --list-anomalies` to read saved evidence and any recorded delivery outcome. See the [Caddy source example](examples/caddy/README.md) for the YAML and status meanings.
+Shoal follows one Caddy file at a time. It starts at the end of the file, so existing entries are not scored in live mode. It supports rename-and-create log rotation, but not `copytruncate`. Stop with Ctrl-C. On Linux and macOS, the follower also handles `SIGTERM`.
+
+## How Shoal decides what to flag
+
+Each second's request count is compared with a rolling baseline. After a default 24-hour warmup, two consecutive seconds with a z-score of at least 4 in either direction can trigger an anomaly. Alerts are subject to a 15-minute cooldown. Shoal also reports the fraction of requests returning 4xx, but only request rate affects the score.
+
+```text
+Example after warmup
+
+Usual traffic          about 2 requests/sec
+First unusual second       22 requests     z = +12.0
+Next unusual second        24 requests     z =  +9.0
+                                            ↓
+                                      Anomaly flagged
+```
+
+## Inspect evidence or send a webhook
+
+With `--db`, Shoal stores anomaly evidence in SQLite, not raw access logs. Leave off `--db` if you only want terminal output. To send a notification, add `webhook_url` to the source entry and keep `--db`.
+
+```text
+Live anomaly
+  ├─ Prints evidence in the terminal
+  └─ Saves evidence to SQLite with --db
+       └─ Sends a webhook if configured
+```
+
+```sh
+anomalyd --db shoal.db --list-anomalies
+```
+
+This lists up to 20 recent anomalies, including their qualifying seconds, request counts, scores, and any recorded webhook outcome. Webhooks are best-effort: there are no retries or recovery of queued deliveries after restart. See the [Caddy config and webhook status reference](examples/caddy/README.md).
 
 ## Try Caddy replay
 
-```sh
-go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl
-```
-
-Replay prints per-second HTTP features and the request-rate z-score, followed by `2018 accepted, 1 skipped` for the shared fixture. Warmup defaults to 24 hours of replay time. Add `--warmup=10s` to see two `would_alert=true` decisions, each followed by a JSON record with the request rate and z-score for both qualifying bins. A flag needs two consecutive ready bins with `|z| ≥ 4` and is subject to a 15-minute cooldown. See the [fixture timeline](testdata/replay/README.md) for the suppressed streaks. No alerts are sent.
-
-## Try flow replay
+Try Shoal without a running Caddy instance using the example log:
 
 ```sh
-go run ./cmd/anomalyd --replay-format=flow --replay testdata/replay/flow.jsonl
+curl -fLo caddy-demo.jsonl https://raw.githubusercontent.com/deluxesande/shoal/v1.0.0/testdata/replay/caddy.jsonl
+anomalyd --replay caddy-demo.jsonl --warmup=10s --db replay.db --source-id caddy-demo
+anomalyd --db replay.db --list-anomalies
 ```
 
-Flow replay prints the flow count, bytes, and packets for each second, including seconds with no records. It uses a [fixed JSON field mapping](examples/netflow/README.md), does not score anomalies, and does not support `--db`. See the [fixture and expected output](testdata/replay/README.md#flow-fixture).
+In Windows PowerShell, use `curl.exe` for the download and `.\anomalyd.exe` for the commands. The short warmup is for this fixture. You’ll see two anomalies with evidence for each qualifying second. Replay never sends webhooks. To replay flow logs instead, use [`--replay-format=flow`](examples/netflow/README.md) to get per-second flow, byte, and packet totals without anomaly scoring.
 
-## Try the local dashboard
+## View results in a browser
 
-The server and dashboard can also read a database populated by live detection. To try them with demo data, use the replay steps below.
-
-From the repository root, run this before starting `--serve` or opening the dashboard:
+Run the read-only API against an existing database from live detection or replay:
 
 ```sh
-go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl \
-  --warmup=10s --db replay.db --source-id caddy-demo
+anomalyd --db replay.db --serve
 ```
 
-This creates `replay.db` and saves two demo anomalies. The default 24-hour warmup is longer than the fixture, so keep `--warmup=10s` for this demo. Replaying with the same source ID does not duplicate the records. Only anomaly evidence is stored, not raw access logs.
+The API listens on loopback at [`http://127.0.0.1:8080/api/events`](http://127.0.0.1:8080/api/events). To use the optional dashboard, clone this repository and run `bun install --cwd web --frozen-lockfile` followed by `bun run --cwd web --bun dev` with Bun 1.4 or newer. Open the local URL printed by the dashboard server while the API is running.
 
-To inspect the 20 most recent anomalies without running replay or modifying the database:
-
-```sh
-go run ./cmd/anomalyd --db replay.db --list-anomalies
-```
-
-Once `replay.db` exists, start the read-only server in one terminal and query it from another. Use the same database path as in the replay command: `--serve` does not create a missing database.
-
-```sh
-go run ./cmd/anomalyd --db replay.db --serve
-```
-
-```sh
-curl -fsS http://127.0.0.1:8080/api/events
-```
-
-The server binds to IPv4 loopback only. It does not run replay, write to SQLite, or serve the dashboard assets.
-
-With the Go server still running, start the Svelte dashboard in another terminal:
-
-```sh
-bun run --cwd web --bun dev
-```
-
-The dev server prints its local URL (usually `http://127.0.0.1:5173`). It proxies `/api/events` to Go so the dashboard can show saved anomalies and their qualifying bins without enabling CORS. The static build needs a host that also routes `/api/events`; it is not a standalone dashboard yet.
-
-Licensed under [Apache-2.0](LICENSE). Contributions require [DCO sign-off](CONTRIBUTING.md).
+[Architecture notes](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Apache-2.0 license](LICENSE)

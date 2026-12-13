@@ -1,6 +1,6 @@
 # Architecture and milestones
 
-The [README architecture diagram](../README.md#architecture) shows what runs today. Live mode follows one `caddy_file` source with the `http` profile. The detector scores request rates in one-second bins and can save gated anomalies in SQLite. If a webhook is configured, live mode queues newly saved anomalies for best-effort delivery and records outcomes. The local REST API reads saved anomalies; it runs separately from the live follower.
+The [README](../README.md#detect-anomalies-in-a-live-caddy-log) explains how to run live detection. Live mode follows one `caddy_file` source with the `http` profile. The detector scores request rates in one-second bins and can save gated anomalies in SQLite. If a webhook is configured, live mode queues newly saved anomalies for best-effort delivery and records outcomes. The local REST API reads saved anomalies; it runs separately from the live follower.
 
 The planned multi-source design gives each `(source_id, profile)` stream its own binning, feature extraction, and statistical baseline. The optional SNN would consume baseline residuals, not source records.
 
