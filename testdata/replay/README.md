@@ -2,10 +2,7 @@
 
 `caddy.jsonl` contains 2,018 synthetic Caddy access records across about 15 minutes, plus one deliberately truncated line. Each valid line represents one completed HTTP request. All IP addresses are reserved for documentation. The first line is unchanged: the parser test uses it to check that `/docs?lang=en` becomes `/docs`.
 
-```sh
-go run ./cmd/anomalyd --replay testdata/replay/caddy.jsonl --warmup=10s
-# 2018 accepted, 1 skipped
-```
+Use the [Caddy replay quickstart](../../README.md#try-caddy-replay). The fixture reports `2018 accepted, 1 skipped`.
 
 | Time (UTC) | What to look for |
 | --- | --- |
@@ -21,7 +18,9 @@ With `--warmup=10s`, the two JSON anomaly records show the bins `02:20:30` → `
 
 ## Flow fixture
 
-`flow.jsonl` contains three synthetic flow records and one deliberately truncated line. Two records share the first second, so that bin counts both flows and sums their bytes and packets. The truncated line between them is skipped. The next second contains no records, so replay prints a zero bin. The last record's bin is printed at end-of-file.
+Flow replay reads JSONL fields `time` (RFC3339), `src_addr`, `dst_addr`, `dst_port`, `bytes`, and `packets`. Shoal treats `bytes` as responder-to-initiator traffic; check your exporter's convention. The mapping is fixed, not loaded from [`shoal.example.yaml`](../../shoal.example.yaml). Flow mode reports totals, not anomalies, and has no live collector.
+
+`flow.jsonl` tests combined records in one second, empty bins, a skipped truncated line, and the final bin at end-of-file.
 
 ```sh
 go run ./cmd/anomalyd --replay-format=flow --replay testdata/replay/flow.jsonl
