@@ -1,0 +1,108 @@
+package dashboard
+
+import (
+	"time"
+
+	"github.com/deluxesande/shoal/internal/api/dashboard/icons"
+)
+
+templ dashboard(events []dashboardEvent, sourceCount int, failed bool) {
+	<!doctype html>
+	<html lang="en" class="scheme-dark">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="description" content="Inspect anomaly decisions and their evidence in Shoal."/>
+			<title>Anomaly log · Shoal</title>
+			<link rel="stylesheet" href="/assets/dashboard.css"/>
+		</head>
+		<body class="bg-canvas font-sans text-ink">
+			<header class="border-b border-line">
+				<div class="frame flex min-h-[66px] items-center justify-between gap-4">
+					<div class="flex items-center gap-2.5 whitespace-nowrap text-lg font-semibold">
+						<svg class="size-8 shrink-0 text-accent" aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+							<path d="M4 18h5l3-8 5 13 4-10 2 5h5"></path>
+							<path d="M4 24h5m14 0h5" opacity=".4"></path>
+						</svg>
+						<span>Shoal</span>
+						<span class="ml-1 hidden border-l border-line pl-3.5 text-[13px] font-medium text-muted desk:inline">Anomaly detection</span>
+					</div>
+					<span class="flex items-center gap-2 text-[13px] font-medium text-muted" role="status">
+						if failed {
+							<span class="size-[7px] shrink-0 rounded-full bg-error" aria-hidden="true"></span>
+							<span>Data unavailable</span>
+						} else {
+							<span class="size-[7px] shrink-0 rounded-full bg-ready" aria-hidden="true"></span>
+							<span>Data loaded</span>
+						}
+					</span>
+				</div>
+			</header>
+			<main class="frame pt-9 pb-10 desk:pt-[55px]">
+				<div class="mb-[29px] flex flex-col items-start justify-between gap-3.5 compact:flex-row compact:items-end compact:gap-5">
+					<div>
+						<h1 class="text-4xl leading-[1.12] font-semibold tracking-[-0.035em] desk:text-[2.75rem]">Anomaly log</h1>
+						<p class="mt-2.5 text-muted">Inspect saved decisions and the traffic that triggered them.</p>
+					</div>
+					<a class="flex min-h-[42px] items-center gap-2 rounded-md border border-line bg-panel px-[13px] py-[7px] hover:border-accent hover:bg-active" href="/">
+						@icons.Restart("size-[17px] shrink-0")
+						Refresh
+					</a>
+				</div>
+				<dl class="mb-[29px] grid grid-cols-2 border-y border-line bg-panel compact:mb-[38px] compact:grid-cols-[1fr_1fr_1.5fr]">
+					<div class="min-w-0 px-3 py-3.5 compact:px-[19px]">
+						<dt class="text-[13px] text-muted">Events shown</dt>
+						<dd class="mt-[3px] font-mono font-medium tabular-nums">{ countLabel(len(events), failed) }</dd>
+					</div>
+					<div class="min-w-0 border-l border-line px-3 py-3.5 compact:px-[19px]">
+						<dt class="text-[13px] text-muted">Sources represented</dt>
+						<dd class="mt-[3px] font-mono font-medium tabular-nums">{ countLabel(sourceCount, failed) }</dd>
+					</div>
+					<div class="col-span-2 min-w-0 border-t border-line px-3 py-3.5 compact:col-span-1 compact:border-t-0 compact:border-l compact:px-[19px]">
+						<dt class="text-[13px] text-muted">Latest anomaly</dt>
+						<dd class="mt-[3px] font-mono font-medium tabular-nums">
+							if len(events) > 0 {
+								<time datetime={ events[0].detectedAt.Format(time.RFC3339Nano) }>{ events[0].detectedAt.Format("02 Jan") } <span class="whitespace-nowrap text-muted">{ events[0].detectedAt.Format("15:04:05") }</span></time>
+							} else {
+								—
+							}
+						</dd>
+					</div>
+				</dl>
+				<section aria-labelledby="recent-heading">
+					<div class="flex items-center justify-between gap-2.5 border-b border-line pb-3 desk:border-b-0">
+						<h2 id="recent-heading" class="text-xl font-semibold tracking-tight">Recent anomalies</h2>
+						<span class="text-[13px] whitespace-nowrap text-muted">Latest 20 · UTC</span>
+					</div>
+					if failed {
+						<div class="flex items-start gap-3 border-b border-line px-[17px] py-5 desk:border-t" role="alert">
+							@icons.AlertCircle("size-6 shrink-0 text-error")
+							<div>
+								<strong class="text-error">Couldn’t load anomalies</strong>
+								<p class="mt-1 text-sm text-muted">Run Shoal with <code>--serve</code> and an existing anomaly database, then refresh.</p>
+							</div>
+						</div>
+					} else if len(events) == 0 {
+						<div class="flex items-start gap-3 border-b border-line px-[17px] py-5 desk:border-t">
+							@icons.Inbox("size-6 shrink-0 text-muted")
+							<div>
+								<strong>No anomalies saved yet</strong>
+								<p class="mt-1 text-sm text-muted">Replay a log with <code>--db</code> to save anomaly records, then refresh this view.</p>
+							</div>
+						</div>
+					} else {
+						<div class="event-grid hidden border-y border-line px-[17px] py-[9px] text-[13px] text-muted desk:grid" aria-hidden="true">
+							<span>Detected at</span><span>Source</span><span>Feature</span><span>Peak score</span>
+						</div>
+						for index, event := range events {
+							@eventDetails(event, index == 0)
+						}
+					}
+				</section>
+				<footer class="mt-[23px] flex flex-col gap-[3px] text-xs text-muted compact:flex-row compact:items-center compact:justify-between compact:gap-3">
+					<span>Read-only view of saved anomalies</span><code>GET /api/events</code>
+				</footer>
+			</main>
+		</body>
+	</html>
+}

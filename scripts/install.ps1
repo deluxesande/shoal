@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 $ErrorActionPreference = 'Stop'
-$release = 'https://github.com/deluxesande/shoal/releases/download/v1.0.0'
+$release = 'https://github.com/deluxesande/shoal/releases/download/v1.1.0'
 
 if ($env:OS -ne 'Windows_NT') {
     throw 'Shoal installer: expected Windows.'

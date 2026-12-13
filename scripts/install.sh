@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eu
 
-release=https://github.com/deluxesande/shoal/releases/download/v1.0.0
+release=https://github.com/deluxesande/shoal/releases/download/v1.1.0
 
 case "$(uname -s)" in
     Linux) os=linux ;;

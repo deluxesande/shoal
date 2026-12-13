@@ -16,13 +16,13 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/deluxesande/shoal/main/
 Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/deluxesande/shoal/main/scripts/install.ps1 -OutFile install.ps1; if ($?) { .\install.ps1 }
 ```
 
-The installer picks the right binary, verifies its SHA-256 checksum, and saves it in the current folder. No admin access or `PATH` changes. You can review the [shell](scripts/install.sh) or [PowerShell](scripts/install.ps1) script first, or get the binary directly from the [v1.0.0 release](https://github.com/deluxesande/shoal/releases/tag/v1.0.0).
+The installer picks the right binary, verifies its SHA-256 checksum, and saves it in the current folder. No admin access or `PATH` changes. You can review the [shell](scripts/install.sh) or [PowerShell](scripts/install.ps1) script first, or get the binary directly from the [v1.1.0 release](https://github.com/deluxesande/shoal/releases/tag/v1.1.0). See the [v1.1.0 changelog](docs/releases/v1.1.0.md).
 
 Linux x86-64 was tested natively; the other binaries are cross-compiled and have not completed native runtime testing. macOS binaries are not notarized. On Windows, use `.\anomalyd.exe` and `curl.exe` in the examples below.
 
 ## Detect anomalies in a live Caddy log
 
-Enable JSON access logging in Caddy. Save the [example source](https://raw.githubusercontent.com/deluxesande/shoal/v1.0.0/examples/caddy/source.yaml) as `caddy.yaml`. Point `path` to your existing log (on Windows, for example, `C:/logs/caddy/access.log`) and keep `id` stable if the log moves.
+Enable JSON access logging in Caddy. Save the [example source](https://raw.githubusercontent.com/deluxesande/shoal/v1.1.0/examples/caddy/source.yaml) as `caddy.yaml`. Point `path` to your existing log (on Windows, for example, `C:/logs/caddy/access.log`) and keep `id` stable if the log moves.
 
 ```sh
 ./anomalyd --check-config caddy.yaml
@@ -75,7 +75,7 @@ This lists up to 20 recent anomalies and their recorded webhook outcomes. For ea
 Try Shoal without a running Caddy instance using the example log:
 
 ```sh
-curl -fLo caddy-demo.jsonl https://raw.githubusercontent.com/deluxesande/shoal/v1.0.0/testdata/replay/caddy.jsonl
+curl -fLo caddy-demo.jsonl https://raw.githubusercontent.com/deluxesande/shoal/v1.1.0/testdata/replay/caddy.jsonl
 ./anomalyd --replay caddy-demo.jsonl --warmup=10s --db replay.db --source-id caddy-demo
 ./anomalyd --db replay.db --list-anomalies
 ```
@@ -84,12 +84,22 @@ The short warmup lets this fixture produce two anomalies. See the [fixture guide
 
 ## View results in a browser
 
-Run the read-only API against an existing database from live detection or replay:
+Run the read-only dashboard against an existing database from live detection or replay:
 
 ```sh
 ./anomalyd --db replay.db --serve
 ```
 
-The API listens on loopback at [`http://127.0.0.1:8080/api/events`](http://127.0.0.1:8080/api/events). To use the optional dashboard, clone this repository and run `bun install --cwd web --frozen-lockfile` followed by `bun run --cwd web --bun dev` with Bun 1.4 or newer. Open the local URL printed by the dashboard server while the API is running.
+Open [`http://127.0.0.1:8080/`](http://127.0.0.1:8080/) to inspect recent anomalies and their qualifying bins. The dashboard and [`GET /api/events`](http://127.0.0.1:8080/api/events) are served by the same binary on loopback. No separate frontend server is needed.
+
+From a source checkout, use these local development shortcuts:
+
+| Command | What it does |
+| --- | --- |
+| `just dev` (or `just demo`) | Replays the bundled Caddy fixture into a temporary database, then serves the dashboard. No Caddy instance is needed. |
+| `just serve replay.db` | Serves the dashboard and API from an existing database. |
+| `just follow caddy.yaml` | Follows the configured live Caddy log and saves anomalies to `shoal.db`. Pass a second argument to choose a different database. |
+
+Each shortcut builds Shoal first. Open `http://127.0.0.1:8080/` after `just dev` or `just serve`, and press Ctrl-C to stop it. No Tailwind CLI is needed unless you're regenerating dashboard styles.
 
 [Architecture notes](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Apache-2.0 license](LICENSE)

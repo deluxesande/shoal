@@ -1,7 +1,4 @@
 /bin/
-/web/node_modules/
-/web/.svelte-kit/
-/web/build/
 /shoal.yaml
 .env
 .env.*
@@ -12,3 +9,4 @@
 .venv/
 __pycache__/
 *.egg-info/
+/dist/
