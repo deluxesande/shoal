@@ -154,6 +154,11 @@ func configureWebhook(endpoint string) (*alert.Webhook, error) {
 	return alert.NewWebhook(endpoint, 5*time.Second)
 }
 
+type webhookDelivery struct {
+	anomalyID string
+	anomaly   detect.Anomaly
+}
+
 // runFollow loads a Caddy source and prints counts for closed one-second
 // bins, including quiet seconds. It does not score or store live anomalies.
 func runFollow(configPath string, warmup time.Duration, dbPath string) error {
@@ -171,6 +176,16 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 		return fmt.Errorf("--db is required when webhook_url is configured")
 	}
 
+	var db *store.Store
+	if dbPath != "" {
+		db, err = store.Open(dbPath)
+		if err != nil {
+			return err
+		}
+
+		defer db.Close()
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 
 	var workers sync.WaitGroup
@@ -179,11 +194,11 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 		workers.Wait()
 	}()
 
-	var deliveries chan detect.Anomaly
+	var deliveries chan webhookDelivery
 	if webhook != nil {
-		deliveries = make(chan detect.Anomaly, 16)
+		deliveries = make(chan webhookDelivery, 16)
 		workers.Go(func() {
-			deliverWebhooks(ctx, webhook, source.ID, deliveries)
+			deliverWebhooks(ctx, webhook, db, source.ID, deliveries)
 		})
 	}
 
@@ -210,32 +225,26 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
-	var db *store.Store
-	if dbPath != "" {
-		db, err = store.Open(dbPath)
-		if err != nil {
-			return err
-		}
-
-		defer db.Close()
-	}
-
+	encoder := json.NewEncoder(os.Stdout)
 	emitAnomaly := func(anomaly detect.Anomaly) error {
 		if db != nil {
-			if err := db.Save(source.ID, anomaly); err != nil {
+			id, inserted, err := db.Save(source.ID, anomaly)
+			if err != nil {
 				return err
 			}
-		}
-
-		if deliveries != nil {
-			select {
-			case deliveries <- anomaly:
-			default:
-				log.Printf("source %q: webhook queue full; anomaly saved but delivery skipped", source.ID)
+			if inserted && deliveries != nil {
+				select {
+				case deliveries <- webhookDelivery{anomalyID: id, anomaly: anomaly}:
+				default:
+					if err := db.RecordWebhookOutcome(id, "skipped"); err != nil {
+						log.Printf("source %q: %v", source.ID, err)
+					}
+					log.Printf("source %q: webhook queue full; anomaly saved but delivery skipped", source.ID)
+				}
 			}
 		}
 
-		return json.NewEncoder(os.Stdout).Encode(anomaly)
+		return encoder.Encode(anomaly)
 	}
 
 	var binner features.Binner
@@ -277,18 +286,28 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 	}
 }
 
-func deliverWebhooks(ctx context.Context, webhook *alert.Webhook, sourceID string, deliveries <-chan detect.Anomaly) {
+func deliverWebhooks(ctx context.Context, webhook *alert.Webhook, db *store.Store, sourceID string, deliveries <-chan webhookDelivery) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 
-		case anomaly := <-deliveries:
+		case delivery := <-deliveries:
 			if ctx.Err() != nil {
 				return
 			}
-			if err := webhook.Send(ctx, sourceID, anomaly); err != nil && ctx.Err() == nil {
+
+			status := "delivered"
+			if err := webhook.Send(ctx, sourceID, delivery.anomaly); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				status = "failed"
 				log.Printf("source %q: webhook delivery failed: %v", sourceID, err)
+			}
+
+			if err := db.RecordWebhookOutcome(delivery.anomalyID, status); err != nil {
+				log.Printf("source %q: %v", sourceID, err)
 			}
 		}
 	}
@@ -314,7 +333,7 @@ func runReplay(path string, format string, warmup time.Duration, dbPath, sourceI
 
 	emitAnomaly := func(anomaly detect.Anomaly) error {
 		if db != nil {
-			if err := db.Save(sourceID, anomaly); err != nil {
+			if _, _, err := db.Save(sourceID, anomaly); err != nil {
 				return err
 			}
 		}

@@ -23,11 +23,12 @@ type Store struct {
 
 // StoredAnomaly is a saved detection with its source, timestamp, and JSON evidence.
 type StoredAnomaly struct {
-	ID         string          `json:"id"`
-	SourceID   string          `json:"source_id"`
-	DetectedAt string          `json:"detected_at"`
-	Feature    string          `json:"feature"`
-	Evidence   json.RawMessage `json:"evidence"`
+	ID            string          `json:"id"`
+	SourceID      string          `json:"source_id"`
+	DetectedAt    string          `json:"detected_at"`
+	Feature       string          `json:"feature"`
+	Evidence      json.RawMessage `json:"evidence"`
+	WebhookStatus *string         `json:"webhook_status,omitempty"`
 }
 
 // Open opens a writable SQLite database and creates the anomalies table if
@@ -52,6 +53,15 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("create anomalies table: %w", err)
 	}
 
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS webhook_deliveries (
+			anomaly_id TEXT PRIMARY KEY REFERENCES anomalies(id),
+			status   TEXT NOT NULL CHECK(status IN ('delivered', 'failed', 'skipped'))
+			)
+	`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("create webhook deliveries table: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 
@@ -62,7 +72,7 @@ func (s *Store) Close() error {
 
 // Save stores anomaly evidence under sourceID. Saving the same source,
 // feature, and pair of bin timestamps again leaves the original row intact.
-func (s *Store) Save(sourceID string, anomaly detect.Anomaly) error {
+func (s *Store) Save(sourceID string, anomaly detect.Anomaly) (string, bool, error) {
 	first := anomaly.FirstBin.UTC().Format(time.RFC3339Nano)
 	last := anomaly.LastBin.UTC().Format(time.RFC3339Nano)
 	key := fmt.Sprintf("%q:%q:%s:%s", sourceID, anomaly.Feature, first, last)
@@ -70,16 +80,33 @@ func (s *Store) Save(sourceID string, anomaly detect.Anomaly) error {
 
 	evidence, err := json.Marshal(anomaly)
 	if err != nil {
-		return fmt.Errorf("encode anomaly evidence: %w", err)
+		return "", false, fmt.Errorf("encode anomaly evidence: %w", err)
 	}
 
-	_, err = s.db.Exec(`
+	result, err := s.db.Exec(`
          INSERT INTO anomalies (id, source_id, detected_at, feature, evidence)
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(id) DO NOTHING
       `, id, sourceID, last, anomaly.Feature, string(evidence))
 	if err != nil {
-		return fmt.Errorf("save anomaly: %w", err)
+		return "", false, fmt.Errorf("save anomaly: %w", err)
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return "", false, fmt.Errorf("check save anomaly: %w", err)
+	}
+
+	return id, affected == 1, nil
+}
+
+func (s *Store) RecordWebhookOutcome(anomalyID, status string) error {
+	_, err := s.db.Exec(`
+		 INSERT INTO webhook_deliveries (anomaly_id, status)
+		 VALUES (?, ?)
+		 ON CONFLICT(anomaly_id) DO NOTHING`, anomalyID, status)
+	if err != nil {
+		return fmt.Errorf("record webhook outcome: %w", err)
 	}
 
 	return nil
@@ -105,12 +132,32 @@ func ListRecent(path string) ([]StoredAnomaly, error) {
 	}
 	defer db.Close()
 
-	rows, err := db.Query(`
-         SELECT id, source_id, detected_at, feature, evidence
+	var hasDeliveries bool
+	if err := db.QueryRow(
+		`
+		SELECT EXISTS (
+			SELECT 1 FROM sqlite_schema
+			WHERE type = 'table' AND name = 'webhook_deliveries'
+		)
+		`).Scan(&hasDeliveries); err != nil {
+		return nil, fmt.Errorf("check webhook delivery schema: %w", err)
+	}
+
+	query := `
+         SELECT id, source_id, detected_at, feature, evidence, NULL AS webhook_status
          FROM anomalies
          ORDER BY detected_at DESC, id DESC
          LIMIT 20
-      `)
+      `
+	if hasDeliveries {
+		query = `
+			SELECT a.id, a.source_id, a.detected_at, a.feature, a.evidence, w.status
+			FROM anomalies AS a
+			LEFT JOIN webhook_deliveries AS w ON w.anomaly_id = a.id
+			ORDER BY a.detected_at DESC, a.id DESC
+			LIMIT 20`
+	}
+	rows, err := db.Query(query)
 	if err != nil {
 		return nil, fmt.Errorf("query anomalies: %w", err)
 	}
@@ -120,7 +167,7 @@ func ListRecent(path string) ([]StoredAnomaly, error) {
 	for rows.Next() {
 		var record StoredAnomaly
 		var evidence string
-		if err := rows.Scan(&record.ID, &record.SourceID, &record.DetectedAt, &record.Feature, &evidence); err != nil {
+		if err := rows.Scan(&record.ID, &record.SourceID, &record.DetectedAt, &record.Feature, &evidence, &record.WebhookStatus); err != nil {
 			return nil, fmt.Errorf("scan anomaly row: %w", err)
 		}
 		record.Evidence = json.RawMessage(evidence)

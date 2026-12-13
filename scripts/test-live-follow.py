@@ -85,7 +85,17 @@ def append_counts(log, start, counts):
             writer.write(caddy_line(start + second) * count)
 
 
-def test_live_follow(webhook=None):
+def saved_webhook_status(binary, db, expected_status):
+    result = subprocess.run(
+        [binary, "--db", db, "--list-anomalies"], capture_output=True, text=True, timeout=5
+    )
+    if result.returncode != 0:
+        return False
+    saved = [json.loads(line) for line in result.stdout.splitlines()]
+    return len(saved) == 1 and saved[0].get("webhook_status") == expected_status
+
+
+def test_live_follow(webhook=None, expected_status=None):
     if not Path("/proc/self/fdinfo").is_dir():
         raise RuntimeError("This test requires Linux /proc to check follower readiness")
 
@@ -138,6 +148,11 @@ def test_live_follow(webhook=None):
                         lambda: not deliveries.empty(), process, stderr,
                         "Receiver did not get a webhook POST",
                     )
+                    # Wait for the worker to save the result before stopping it.
+                    wait_for(
+                        lambda: saved_webhook_status(binary, db, expected_status),
+                        process, stderr, f"Expected saved webhook status {expected_status!r}",
+                    )
                     # Prove the follower can still process new traffic after the response.
                     later = max(start + 5, int(time.time()))
                     append_counts(log, later, [1, 1])
@@ -162,6 +177,7 @@ def test_live_follow(webhook=None):
         saved = [json.loads(line) for line in result.splitlines()]
         assert len(saved) == 1, f"Expected one saved anomaly; got {saved}"
         assert saved[0]["source_id"] == "edge-test", saved[0]
+        assert saved[0].get("webhook_status") == expected_status, saved[0]
 
         evidence = saved[0]["evidence"]
         assert evidence["first_bin"] == utc_second(start + 2), evidence
@@ -183,7 +199,7 @@ if __name__ == "__main__":
     print("PASS: skipped the old line and saved one live anomaly under edge-test", flush=True)
 
     if args.webhook:
-        for status in (204, 500):
+        for status, expected in ((204, "delivered"), (500, "failed")):
             with webhook_receiver(status) as receiver:
-                test_live_follow(receiver)
-            print(f"PASS: HTTP {status}: one saved anomaly, one matching POST, follower kept running")
+                test_live_follow(receiver, expected)
+            print(f"PASS: HTTP {status}: status={expected}, one matching POST, follower kept running")
