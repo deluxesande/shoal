@@ -95,7 +95,7 @@ def saved_webhook_status(binary, db, expected_status):
     return len(saved) == 1 and saved[0].get("webhook_status") == expected_status
 
 
-def test_live_follow(webhook=None, expected_status=None):
+def test_live_follow(webhook=None, expected_status=None, *, shutdown_signal=signal.SIGINT):
     if not Path("/proc/self/fdinfo").is_dir():
         raise RuntimeError("This test requires Linux /proc to check follower readiness")
 
@@ -161,9 +161,9 @@ def test_live_follow(webhook=None, expected_status=None):
                         process, stderr, "Follower stopped processing after webhook delivery",
                     )
 
-                process.send_signal(signal.SIGINT)
+                process.send_signal(shutdown_signal)
                 if process.wait(timeout=5) != 0:
-                    raise RuntimeError(f"Follower did not exit cleanly\n{stderr.read_text()}")
+                    raise RuntimeError(f"Follower did not exit cleanly on {shutdown_signal.name}\n{stderr.read_text()}")
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -195,8 +195,8 @@ if __name__ == "__main__":
     parser.add_argument("--webhook", action="store_true", help="Also test live webhook delivery")
     args = parser.parse_args()
 
-    test_live_follow()
-    print("PASS: skipped the old line and saved one live anomaly under edge-test", flush=True)
+    test_live_follow(shutdown_signal=signal.SIGTERM)
+    print("PASS: skipped the old line, saved one live anomaly under edge-test, and exited cleanly on SIGTERM", flush=True)
 
     if args.webhook:
         for status, expected in ((204, "delivered"), (500, "failed")):

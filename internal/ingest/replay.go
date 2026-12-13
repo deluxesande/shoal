@@ -1,5 +1,5 @@
-// Package ingest delivers records from finite replay inputs and lines from
-// append-only log files.
+// Package ingest delivers records from finite replay inputs and follows
+// new lines in live log files, including files replaced during rotation.
 package ingest
 
 import (

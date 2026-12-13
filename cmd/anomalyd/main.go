@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/deluxesande/shoal/internal/alert"
@@ -159,8 +160,10 @@ type webhookDelivery struct {
 	anomaly   detect.Anomaly
 }
 
-// runFollow loads a Caddy source and prints counts for closed one-second
-// bins, including quiet seconds. It does not score or store live anomalies.
+// runFollow follows one configured Caddy log and scores request rates in
+// closed one-second bins, including quiet seconds. It prints anomaly evidence,
+// saves it when dbPath is set, and queues newly saved anomalies for delivery
+// when a webhook is configured.
 func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 	source, err := config.LoadCaddySource(configPath)
 	if err != nil {
@@ -186,7 +189,7 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 		defer db.Close()
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	var workers sync.WaitGroup
 	defer func() {
@@ -286,6 +289,8 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 	}
 }
 
+// deliverWebhooks attempts each queued delivery once and records its outcome.
+// Cancellation stops the worker without draining the queue.
 func deliverWebhooks(ctx context.Context, webhook *alert.Webhook, db *store.Store, sourceID string, deliveries <-chan webhookDelivery) {
 	for {
 		select {

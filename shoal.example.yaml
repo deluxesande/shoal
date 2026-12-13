@@ -1,4 +1,5 @@
-# Proposed config. The starter binary does not load this file.
+# Proposed settings; this file is not a valid runtime config.
+# For live Caddy detection, start with examples/caddy/source.yaml.
 sources:
   - id: edge
     type: caddy_file

@@ -11,7 +11,7 @@ import (
 )
 
 // CaddySource identifies a Caddy JSON access log and its HTTP profile.
-// ID identifies the source independently of its file path.
+// ID identifies the source independently of its file path. WebhookURL is optional.
 type CaddySource struct {
 	ID         string `yaml:"id"`
 	Type       string `yaml:"type"`
@@ -26,7 +26,8 @@ type configFile struct {
 
 // LoadCaddySource reads one YAML document describing exactly one Caddy source.
 // It rejects unknown fields and requires a nonblank ID and path, the caddy_file
-// source type, and the http profile. It does not open or check the log file.
+// source type, and the http profile. It does not open the log file or
+// validate the webhook URL; the CLI validates the URL separately.
 func LoadCaddySource(path string) (CaddySource, error) {
 	file, err := os.Open(path)
 	if err != nil {

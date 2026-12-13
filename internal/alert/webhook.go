@@ -1,3 +1,4 @@
+// Package alert sends live anomaly evidence to an HTTP webhook.
 package alert
 
 import (
@@ -12,11 +13,14 @@ import (
 	"github.com/deluxesande/shoal/internal/detect"
 )
 
+// Webhook posts anomaly evidence to a single endpoint.
 type Webhook struct {
 	endpoint string
 	client   *http.Client
 }
 
+// NewWebhook requires an absolute HTTP or HTTPS URL and a positive timeout.
+// Requests do not follow redirects.
 func NewWebhook(endpoint string, timeout time.Duration) (*Webhook, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Hostname() == "" || parsed.Scheme != "http" && parsed.Scheme != "https" {
@@ -33,6 +37,8 @@ func NewWebhook(endpoint string, timeout time.Duration) (*Webhook, error) {
 	}, nil
 }
 
+// Send posts the source ID and anomaly as JSON. Only a 2xx response counts
+// as success. Send does not retry.
 func (w *Webhook) Send(ctx context.Context, sourceID string, anomaly detect.Anomaly) error {
 	payload := struct {
 		SourceID string         `json:"source_id"`

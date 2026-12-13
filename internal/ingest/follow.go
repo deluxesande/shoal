@@ -59,7 +59,7 @@ func followFile(ctx context.Context, path string, wait func(context.Context) err
 			}
 			line = nil
 		case bufio.ErrBufferFull:
-			// The line was longer that the read buffer. keep reading
+			// The line exceeded the read buffer, so continue reading.
 			continue
 		case io.EOF:
 			replacement, err := openReplacement(path, file)
@@ -74,7 +74,7 @@ func followFile(ctx context.Context, path string, wait func(context.Context) err
 				continue
 			}
 
-			// Keep any partial line and wait for more bytes
+			// Keep any partial line and wait for more bytes.
 			if err := wait(ctx); err != nil {
 				return err
 			}

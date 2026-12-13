@@ -21,7 +21,8 @@ type Store struct {
 	db *sql.DB
 }
 
-// StoredAnomaly is a saved detection with its source, timestamp, and JSON evidence.
+// StoredAnomaly is a saved detection with its source, timestamp, JSON evidence,
+// and webhook status, if an outcome has been recorded.
 type StoredAnomaly struct {
 	ID            string          `json:"id"`
 	SourceID      string          `json:"source_id"`
@@ -31,8 +32,8 @@ type StoredAnomaly struct {
 	WebhookStatus *string         `json:"webhook_status,omitempty"`
 }
 
-// Open opens a writable SQLite database and creates the anomalies table if
-// needed. The caller must close the returned Store.
+// Open opens a writable SQLite database and creates the anomaly and webhook
+// outcome tables if needed. The caller must close the returned Store.
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -72,6 +73,7 @@ func (s *Store) Close() error {
 
 // Save stores anomaly evidence under sourceID. Saving the same source,
 // feature, and pair of bin timestamps again leaves the original row intact.
+// Save returns the anomaly ID and whether it inserted a new row.
 func (s *Store) Save(sourceID string, anomaly detect.Anomaly) (string, bool, error) {
 	first := anomaly.FirstBin.UTC().Format(time.RFC3339Nano)
 	last := anomaly.LastBin.UTC().Format(time.RFC3339Nano)
@@ -100,6 +102,8 @@ func (s *Store) Save(sourceID string, anomaly detect.Anomaly) (string, bool, err
 	return id, affected == 1, nil
 }
 
+// RecordWebhookOutcome saves the first delivered, failed, or skipped status
+// for an anomaly. Later calls for the same anomaly leave that status intact.
 func (s *Store) RecordWebhookOutcome(anomalyID, status string) error {
 	_, err := s.db.Exec(`
 		 INSERT INTO webhook_deliveries (anomaly_id, status)
