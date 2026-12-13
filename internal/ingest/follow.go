@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,9 +17,9 @@ const (
 )
 
 // FollowFile starts at the end of path and passes each new, complete line to
-// consume without its line ending. At EOF it waits for more data, keeping any
-// partial line. It stops on cancellation or error and does not handle log
-// rotation or truncation.
+// consume without its line ending. After rename-and-create rotation it reads
+// the replacement from the beginning. It stops on cancellation or error and
+// does not handle in-place truncation.
 func FollowFile(ctx context.Context, path string, consume func([]byte) error) error {
 	return followFile(ctx, path, waitForAppend, consume)
 }
@@ -28,7 +29,9 @@ func followFile(ctx context.Context, path string, wait func(context.Context) err
 	if err != nil {
 		return fmt.Errorf("open log file: %w", err)
 	}
-	defer file.Close()
+	defer func() {
+		file.Close()
+	}()
 
 	if _, err := file.Seek(0, io.SeekEnd); err != nil {
 		return fmt.Errorf("seek to end of log file: %w", err)
@@ -59,6 +62,18 @@ func followFile(ctx context.Context, path string, wait func(context.Context) err
 			// The line was longer that the read buffer. keep reading
 			continue
 		case io.EOF:
+			replacement, err := openReplacement(path, file)
+			if err != nil {
+				return err
+			}
+			if replacement != nil {
+				file.Close()
+				file = replacement
+				reader.Reset(file)
+				line = nil // Don't join an old fragment to the new file
+				continue
+			}
+
 			// Keep any partial line and wait for more bytes
 			if err := wait(ctx); err != nil {
 				return err
@@ -67,6 +82,44 @@ func followFile(ctx context.Context, path string, wait func(context.Context) err
 			return fmt.Errorf("read log line: %w", err)
 		}
 	}
+}
+
+func openReplacement(path string, current *os.File) (*os.File, error) {
+	pathInfo, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil // The replacement may not have been created yet
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stat log path: %w", err)
+	}
+
+	currentInfo, err := current.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat open log file: %w", err)
+	}
+	if os.SameFile(currentInfo, pathInfo) {
+		return nil, nil // The file has not been replaced
+	}
+
+	replacement, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil // The replacement may have been removed before we could open it
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open replacement log file: %w", err)
+	}
+
+	replacementInfo, err := replacement.Stat()
+	if err != nil {
+		replacement.Close()
+		return nil, fmt.Errorf("stat replacement log file: %w", err)
+	}
+	if os.SameFile(currentInfo, replacementInfo) {
+		replacement.Close()
+		return nil, nil // The file has not been replaced
+	}
+
+	return replacement, nil
 }
 
 func waitForAppend(ctx context.Context) error {
