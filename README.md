@@ -4,28 +4,21 @@
 
 ## Install
 
-Download your binary and `SHA256SUMS` from the [v1.0.0 release](https://github.com/deluxesande/shoal/releases/tag/v1.0.0). The binary needs no Go, Python, or Bun runtime.
+### Linux and macOS (x86-64 and ARM64)
 
-| Platform | Intel/AMD (x86-64) | ARM64 |
-| --- | --- | --- |
-| Linux | `anomalyd-linux-amd64` | `anomalyd-linux-arm64` |
-| macOS | `anomalyd-darwin-amd64` | `anomalyd-darwin-arm64` (Apple silicon) |
-| Windows | `anomalyd-windows-amd64.exe` | `anomalyd-windows-arm64.exe` |
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/deluxesande/shoal/main/scripts/install.sh && sh ./install.sh
+```
 
-The Linux x86-64 build has been tested on its target platform. The other binaries are cross-compiled; native runtime testing is not complete.
+### Windows PowerShell (x86-64 and ARM64)
 
-Before running the binary, compare its hash to the matching entry in `SHA256SUMS`. Replace `FILE` with the downloaded filename:
+```powershell
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/deluxesande/shoal/main/scripts/install.ps1 -OutFile install.ps1; if ($?) { .\install.ps1 }
+```
 
-| Platform | Check the hash |
-| --- | --- |
-| Linux | `sha256sum FILE` |
-| macOS | `shasum -a 256 FILE` |
-| Windows PowerShell | `Get-FileHash FILE` |
+The installer picks the right binary, verifies its SHA-256 checksum, and saves it in the current folder. No admin access or `PATH` changes. You can review the [shell](scripts/install.sh) or [PowerShell](scripts/install.ps1) script first, or get the binary directly from the [v1.0.0 release](https://github.com/deluxesande/shoal/releases/tag/v1.0.0).
 
-- **Linux/macOS:** Rename the file to `anomalyd` and run `chmod +x anomalyd`. The macOS binaries are not notarized.
-- **Windows:** Rename the file to `anomalyd.exe`. In the examples below, use `.\anomalyd.exe` instead of `./anomalyd` and `curl.exe` instead of `curl`.
-
-To build from source on any of these platforms, clone this repository and run `go build ./cmd/anomalyd` with Go 1.25 or newer.
+Linux x86-64 was tested natively; the other binaries are cross-compiled and have not completed native runtime testing. macOS binaries are not notarized. On Windows, use `.\anomalyd.exe` and `curl.exe` in the examples below.
 
 ## Detect anomalies in a live Caddy log
 
