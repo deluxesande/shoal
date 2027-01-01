@@ -3,6 +3,7 @@
 package features_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -92,5 +93,31 @@ func TestBinnerAdvanceEmitsQuietSeconds(t *testing.T) {
 	}
 	if len(bins) != len(want) {
 		t.Errorf("advancing twice emitted duplicates: got %d bins, want %d", len(bins), len(want))
+	}
+}
+
+func TestBinnerRecoversFromLongGap(t *testing.T) {
+	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	wake := start.Add(2 * time.Hour)
+	var bins []features.Bin
+	emit := func(bin features.Bin) error {
+		bins = append(bins, bin)
+		return nil
+	}
+
+	var binner features.Binner
+	if err := binner.Push(event.Event{TS: start}, emit); err != nil {
+		t.Fatalf("push first record: %v", err)
+	}
+	if err := binner.Advance(wake, emit); !errors.Is(err, features.ErrGapTooLarge) {
+		t.Fatalf("got error %v, want ErrGapTooLarge", err)
+	}
+
+	binner.Reset()
+	if err := binner.Push(event.Event{TS: wake}, emit); err != nil {
+		t.Fatalf("push after reset: %v", err)
+	}
+	if len(bins) != 0 {
+		t.Errorf("got %d bins across the gap, want 0", len(bins))
 	}
 }
