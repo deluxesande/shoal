@@ -77,3 +77,8 @@ func (g *Gate) Observe(at time.Time, requestRate float64, score Score) (Anomaly,
 		Bins:            g.bins,
 	}, true
 }
+
+// ResetStreak forgets a partial streak but keeps the cooldown.
+func (g *Gate) ResetStreak() {
+	g.streak = 0
+}

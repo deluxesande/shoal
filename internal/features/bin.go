@@ -18,6 +18,9 @@ const (
 // ErrClosedBin means a record belongs to a bin that has already been emitted.
 var ErrClosedBin = errors.New("record belongs to a closed bin")
 
+// ErrGapTooLarge means advancing would emit too many empty bins at once.
+var ErrGapTooLarge = errors.New("gap between bins is too large")
+
 // Bin holds the counts and traffic totals for one UTC second.
 type Bin struct {
 	Start        time.Time
@@ -95,7 +98,7 @@ func (b *Binner) Advance(cutoff time.Time, emit func(Bin) error) error {
 
 	end := cutoff.UTC().Truncate(binWidth)
 	if end.Sub(b.current.Start) > (maxEmptyBins+1)*binWidth {
-		return fmt.Errorf("cannot advance more than %d bins at once", maxEmptyBins+1)
+		return fmt.Errorf("%w: cannot advance more than %d bins at once", ErrGapTooLarge, maxEmptyBins+1)
 	}
 
 	for b.current.Start.Before(end) {
@@ -119,4 +122,9 @@ func (b *Binner) Flush() (Bin, bool) {
 	b.current = Bin{}
 	b.started = false
 	return closed, true
+}
+
+// Reset discards the open bin. The next record starts a new one.
+func (b *Binner) Reset() {
+	*b = Binner{}
 }

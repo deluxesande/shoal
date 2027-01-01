@@ -146,7 +146,22 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 			return err
 
 		case record := <-records:
+			const maxClockSkew = time.Minute
+
+			// Skip records that are too far in the future, which can happen when the system clock is adjusted backwards.
+			if record.TS.After(time.Now().Add(maxClockSkew)) {
+				log.Printf("source %q: skipping record from the future: %v", source.ID, record.TS)
+				continue
+			}
+
 			err := binner.Push(record, emit)
+			if errors.Is(err, features.ErrGapTooLarge) {
+				log.Printf("source %q: restarting bins after a long pause: %v", source.ID, err)
+				binner.Reset()
+				gate.ResetStreak()
+				err = binner.Push(record, emit)
+			}
+
 			if errors.Is(err, features.ErrClosedBin) {
 				log.Printf("source %q: skipping late record: %v", source.ID, err)
 				continue
@@ -157,7 +172,15 @@ func runFollow(configPath string, warmup time.Duration, dbPath string) error {
 			}
 
 		case now := <-ticker.C:
-			if err := binner.Advance(now.Add(-closeDelay), emit); err != nil {
+			err := binner.Advance(now.Add(-closeDelay), emit)
+			if errors.Is(err, features.ErrGapTooLarge) {
+				log.Printf("source %q: restarting bins after a long pause: %v", source.ID, err)
+				binner.Reset()
+				gate.ResetStreak()
+				continue
+			}
+
+			if err != nil {
 				return err
 			}
 		}
